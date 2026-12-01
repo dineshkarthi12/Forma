@@ -12,3 +12,8 @@ onlyBuiltDependencies:
   - msgpackr-extract
   - ffmpeg-static
   - "@shopify/react-native-skia"
+# One React for the whole workspace: React Native 0.79 requires exactly 19.0.0,
+# and duplicate React copies break hooks on web/desktop.
+overrides:
+  react: 19.0.0
+  react-dom: 19.0.0

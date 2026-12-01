@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "FORMA",
+    "slug": "forma",
+    "scheme": "forma",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "backgroundColor": "#F7F9F8",
+    "splash": { "image": "./assets/icon.png", "resizeMode": "contain", "backgroundColor": "#F7F9F8" },
+    "ios": {
+      "bundleIdentifier": "app.forma.mobile",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "FORMA imports photos and videos you choose so you can edit and sync them.",
+        "NSCameraUsageDescription": "FORMA uses the camera when you capture new media for a project."
+      }
+    },
+    "android": {
+      "package": "app.forma.mobile",
+      "adaptiveIcon": { "foregroundImage": "./assets/icon.png", "backgroundColor": "#F7F9F8" },
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      ["expo-image-picker", { "photosPermission": "FORMA imports photos and videos you choose so you can edit and sync them." }]
+    ],
+    "extra": { "apiUrl": "http://10.0.2.2:4000" }
+  }
+}

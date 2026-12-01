@@ -38,8 +38,8 @@
     "lucide-react": ">=0.400.0"
   },
   "devDependencies": {
-    "react": "19.0.9",
-    "react-dom": "19.0.9",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
     "@types/react": "19.0.14",
     "@types/react-dom": "19.0.6",
     "lucide-react": "0.577.0",
