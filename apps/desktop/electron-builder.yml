@@ -1,0 +1,12 @@
+appId: app.forma.desktop
+productName: FORMA
+directories: { output: release }
+files: ["out/**/*", "package.json"]
+mac:
+  category: public.app-category.photography
+  target: [dmg, zip]
+  hardenedRuntime: true
+win:
+  target: [nsis]
+# FFmpeg is resolved from FFMPEG_PATH or PATH. Bundling a signed FFmpeg build
+# per platform is a release task (see docs/roadmap/milestones.md, M13).

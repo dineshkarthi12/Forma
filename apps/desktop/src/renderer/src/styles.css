@@ -1,0 +1,8 @@
+@import "@fontsource-variable/inter";
+@import "@forma/design-system/tokens.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root { --font-inter: "Inter Variable"; }
+html, body, #root { height: 100%; }
+body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-inter), var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
