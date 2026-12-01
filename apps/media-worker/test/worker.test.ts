@@ -1,0 +1,143 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+process.env.DATABASE_URL = "postgresql://forma:forma@localhost:5432/forma_worker_test?schema=public";
+const root = mkdtempSync(join(tmpdir(), "forma-worker-test-"));
+process.env.STORAGE_ROOT = root;
+process.env.FILE_SIGNING_SECRET = "worker-test-secret-0123456789abcdefgh";
+
+const { getPrisma } = await import("@forma/database");
+const { FileSystemStorage } = await import("@forma/storage");
+const { createTimeline, addClip, createClip } = await import("@forma/video-engine");
+const { probe } = await import("@forma/video-engine/node");
+const { processMedia, processRender } = await import("../src/processors");
+const sharp = (await import("sharp")).default;
+
+const prisma = getPrisma();
+const storage = new FileSystemStorage({ root, publicBaseUrl: "http://x/files", signingSecret: process.env.FILE_SIGNING_SECRET! });
+const ctx = { prisma, storage, ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
+let workspaceId = "";
+let userId = "";
+
+async function addAsset(name: string, kind: "IMAGE" | "VIDEO" | "AUDIO", mime: string, data: Buffer) {
+  const key = `${workspaceId}/originals/${Math.random().toString(36).slice(2)}/${name}`;
+  await storage.put(key, data, mime);
+  return prisma.mediaAsset.create({ data: { workspaceId, name, kind, mimeType: mime, sizeBytes: BigInt(data.length), originalKey: key, uploadedById: userId } });
+}
+
+beforeAll(async () => {
+  execFileSync("npx", ["prisma", "migrate", "deploy"], { cwd: resolve(__dirname, "../../../packages/database"), env: process.env, stdio: "ignore" });
+  const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'`;
+  await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} CASCADE`);
+  const u = await prisma.user.create({ data: { email: "w@forma.test", name: "Worker", passwordHash: "x" } });
+  const w = await prisma.workspace.create({ data: { name: "W", slug: "w", members: { create: { userId: u.id, role: "OWNER" } }, storageUsage: { create: {} } } });
+  userId = u.id;
+  workspaceId = w.id;
+});
+afterAll(async () => {
+  await prisma.$disconnect();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("media processing", () => {
+  it("extracts EXIF, honours orientation and writes thumbnail + preview", async () => {
+    const jpeg = await sharp({ create: { width: 3000, height: 2000, channels: 3, background: { r: 30, g: 120, b: 110 } } })
+      .jpeg()
+      .withMetadata({ orientation: 6 }) // withExif() ignores Orientation
+      .withExifMerge({ IFD0: { Make: "FORMA", Model: "Test Cam" } })
+      .toBuffer();
+    const a = await addAsset("ridge.jpg", "IMAGE", "image/jpeg", jpeg);
+    await processMedia(ctx, a.id);
+    const done = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: a.id }, include: { metadata: true } });
+    expect(done.status).toBe("READY");
+    const meta = done.metadata!.data as Record<string, unknown>;
+    expect(meta).toMatchObject({ width: 2000, height: 3000, camera: "FORMA Test Cam" }); // rotated by EXIF orientation 6
+    const thumb = await sharp(await streamToBuffer((await storage.get(done.thumbKey!)).body)).metadata();
+    expect([thumb.width, thumb.height]).toEqual([320, 480]);
+    const usage = await prisma.storageUsage.findUniqueOrThrow({ where: { workspaceId } });
+    expect(Number(usage.usedBytes)).toBeGreaterThan(0);
+  });
+
+  it("probes video, generates a playable 720p proxy, thumbnail and waveform", async () => {
+    const path = join(root, "clip.mov");
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=25:d=3", "-f", "lavfi", "-i", "sine=frequency=330:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path]);
+    const { readFile } = await import("node:fs/promises");
+    const a = await addAsset("clip.mov", "VIDEO", "video/quicktime", await readFile(path));
+    await processMedia(ctx, a.id);
+    const done = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: a.id }, include: { metadata: true } });
+    expect(done.status).toBe("READY");
+    expect(done.metadata!.data).toMatchObject({ width: 1920, height: 1080, frameRate: 25, videoCodec: "h264", audioChannels: 1, hasVideo: true, hasAudio: true });
+    const proxyFile = join(root, "proxy-check.mp4");
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(proxyFile, await streamToBuffer((await storage.get(done.proxyKey!)).body));
+    const p = await probe(proxyFile);
+    expect(p.video).toMatchObject({ codec: "h264", height: 720, width: 1280 });
+    const wf = JSON.parse((await streamToBuffer((await storage.get((done.metadata!.data as { waveformKey: string }).waveformKey)).body)).toString());
+    expect(wf.peaks.length).toBeGreaterThan(500);
+    expect(Math.max(...wf.peaks)).toBeGreaterThan(0.05);
+  });
+
+  it("marks undecodable files as FAILED with a reason", async () => {
+    const a = await addAsset("broken.jpg", "IMAGE", "image/jpeg", Buffer.from([0xff, 0xd8, 0xff, 0x00, 1, 2, 3]));
+    await expect(processMedia(ctx, a.id)).rejects.toThrow();
+    const done = await prisma.mediaAsset.findUniqueOrThrow({ where: { id: a.id } });
+    expect(done.status).toBe("FAILED");
+    expect(done.error).toBeTruthy();
+  });
+});
+
+describe("cloud render", () => {
+  async function projectWithTimeline(tl: unknown) {
+    const p = await prisma.project.create({ data: { workspaceId, name: "Cut", kind: "VIDEO", createdById: userId, headVersion: 1 } });
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: {}, activePhotoId: null, timeline: tl } as object, client: "web", authorId: userId } });
+    return p;
+  }
+
+  it("renders the saved timeline, validates and stores the output", async () => {
+    const video = await prisma.mediaAsset.findFirstOrThrow({ where: { name: "clip.mov" } });
+    const image = await prisma.mediaAsset.findFirstOrThrow({ where: { name: "ridge.jpg" } });
+    let tl = createTimeline({ fps: 25, width: 1280, height: 720 });
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "clip", assetId: video.id, start: 0, duration: 50, sourceIn: 0.5, sourceDuration: 3 }));
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "image", name: "still", assetId: image.id, start: 50, duration: 25 }));
+    const p = await projectWithTimeline(tl);
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "h264-720p", fileName: "Cut.mp4", version: 1 } });
+    await processRender(ctx, job.id);
+    const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(done.status).toBe("SUCCEEDED");
+    expect(done.progress).toBe(1);
+    const out = join(root, "render-check.mp4");
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(out, await streamToBuffer((await storage.get(done.outputKey!)).body));
+    const info = await probe(out);
+    expect(info.video).toMatchObject({ codec: "h264", width: 1280, height: 720 });
+    expect(info.durationSec).toBeCloseTo(3, 1);
+    expect(info.audio?.codec).toBe("aac");
+    const note = await prisma.notification.findFirst({ where: { userId, type: "export" } });
+    expect(note?.title).toBe("Export ready: Cut.mp4");
+  });
+
+  it("fails clearly when media belongs to another workspace or is missing", async () => {
+    let tl = createTimeline();
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "ghost", assetId: "not-a-real-asset", start: 0, duration: 25, sourceDuration: 10 }));
+    const p = await projectWithTimeline(tl);
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "h264-720p", fileName: "Bad.mp4", version: 1 } });
+    await expect(processRender(ctx, job.id)).rejects.toThrow(/missing/);
+    expect((await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe("FAILED");
+  });
+
+  it("skips jobs cancelled before they start", async () => {
+    const p = await projectWithTimeline(createTimeline());
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "h264-720p", fileName: "X.mp4", version: 1, status: "CANCELLED" } });
+    await processRender(ctx, job.id);
+    expect((await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe("CANCELLED");
+  });
+});
+
+async function streamToBuffer(s: NodeJS.ReadableStream): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const c of s) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}

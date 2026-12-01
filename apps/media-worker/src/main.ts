@@ -1,0 +1,27 @@
+import { Worker, Queue } from "bullmq";
+import { contextFromEnv, processMedia, processRender } from "./processors";
+
+const url = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
+const connection = { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined };
+const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
+const ctx = contextFromEnv();
+const mediaQueue = new Queue("forma-media", { connection });
+ctx.enqueueMedia = async (assetId) => void (await mediaQueue.add("process", { assetId }, { jobId: `media-${assetId}` }));
+
+const media = new Worker("forma-media", (job) => processMedia(ctx, job.data.assetId as string), { connection, concurrency });
+// Renders are CPU-heavy: one at a time per worker process; scale out with more processes.
+const render = new Worker("forma-render", (job) => processRender(ctx, job.data.exportJobId as string), { connection, concurrency: 1 });
+
+for (const w of [media, render]) {
+  w.on("completed", (job) => console.log(`[${w.name}] ${job.id} done`));
+  w.on("failed", (job, err) => console.error(`[${w.name}] ${job?.id} failed: ${err.message}`));
+}
+console.log(`FORMA media worker running (media concurrency ${concurrency})`);
+
+const shutdown = async () => {
+  await Promise.all([media.close(), render.close(), mediaQueue.close()]);
+  await ctx.prisma.$disconnect();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

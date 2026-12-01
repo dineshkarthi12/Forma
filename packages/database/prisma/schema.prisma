@@ -1,0 +1,546 @@
+// FORMA platform schema. Migrations: `pnpm --filter @forma/database migrate:dev`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  PHOTOGRAPHER
+  VIDEO_EDITOR
+  COLORIST
+  REVIEWER
+  VIEWER
+}
+
+enum Plan {
+  FREE
+  PRO
+  STUDIO
+}
+
+enum ProjectKind {
+  PHOTO
+  VIDEO
+  COLOR
+  MOTION
+  MIXED
+}
+
+enum ProjectStatus {
+  IN_PROGRESS
+  IN_REVIEW
+  APPROVED
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum MediaKind {
+  IMAGE
+  RAW
+  VIDEO
+  AUDIO
+  LUT
+  OTHER
+}
+
+enum MediaStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MediaFlag {
+  NONE
+  PICK
+  REJECT
+}
+
+enum UploadStatus {
+  OPEN
+  COMPLETED
+  ABORTED
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum AiDecision {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  avatarKey    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  memberships   WorkspaceMember[]
+  versions      ProjectVersion[]
+  comments      Comment[]
+  approvals     Approval[]
+  notifications Notification[]
+  activities    ActivityLog[]
+  uploads       UploadSession[]
+  aiJobs        AIJob[]
+  exportJobs    ExportJob[]
+  invitesSent   Invite[]          @relation("InviteSender")
+}
+
+/// External identity links (OAuth providers). Password auth lives on User.
+model Account {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  /// SHA-256 of the opaque bearer token. The raw token is never stored.
+  tokenHash  String    @unique
+  client     String
+  userAgent  String?
+  ip         String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Workspace {
+  id                String   @id @default(cuid())
+  name              String
+  slug              String   @unique
+  plan              Plan     @default(FREE)
+  storageLimitBytes BigInt   @default(5368709120)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  members       WorkspaceMember[]
+  invites       Invite[]
+  projects      Project[]
+  media         MediaAsset[]
+  folders       MediaFolder[]
+  collections   Collection[]
+  tags          Tag[]
+  presets       Preset[]
+  uploads       UploadSession[]
+  aiJobs        AIJob[]
+  exportJobs    ExportJob[]
+  activities    ActivityLog[]
+  storageUsage  StorageUsage?
+  subscription  Subscription?
+}
+
+model WorkspaceMember {
+  workspaceId String
+  userId      String
+  role        Role
+  joinedAt    DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+model Invite {
+  id          String       @id @default(cuid())
+  workspaceId String
+  email       String
+  role        Role
+  /// SHA-256 of the invite token emailed to the invitee.
+  tokenHash   String       @unique
+  status      InviteStatus @default(PENDING)
+  invitedById String
+  expiresAt   DateTime
+  createdAt   DateTime     @default(now())
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy   User         @relation("InviteSender", fields: [invitedById], references: [id])
+
+  @@index([workspaceId, status])
+  @@index([email])
+}
+
+model Subscription {
+  id                String    @id @default(cuid())
+  workspaceId       String    @unique
+  plan              Plan
+  status            String
+  provider          String?
+  providerRef       String?
+  currentPeriodEnd  DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id           String        @id @default(cuid())
+  workspaceId  String
+  name         String
+  description  String?
+  kind         ProjectKind
+  status       ProjectStatus @default(IN_PROGRESS)
+  coverAssetId String?
+  headVersion  Int           @default(0)
+  createdById  String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+
+  workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  versions   ProjectVersion[]
+  media      MediaAsset[]
+  comments   Comment[]
+  approvals  Approval[]
+  exportJobs ExportJob[]
+  aiJobs     AIJob[]
+  reviews    Review[]
+
+  @@index([workspaceId, updatedAt])
+  @@index([workspaceId, status])
+}
+
+model ProjectVersion {
+  id          String   @id @default(cuid())
+  projectId   String
+  number      Int
+  baseVersion Int
+  document    Json
+  message     String?
+  client      String
+  authorId    String
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author      User     @relation(fields: [authorId], references: [id])
+
+  @@unique([projectId, number])
+}
+
+model MediaFolder {
+  id          String       @id @default(cuid())
+  workspaceId String
+  parentId    String?
+  name        String
+  createdAt   DateTime     @default(now())
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent      MediaFolder? @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children    MediaFolder[] @relation("FolderTree")
+  media       MediaAsset[]
+
+  @@unique([workspaceId, parentId, name])
+}
+
+model MediaAsset {
+  id          String      @id @default(cuid())
+  workspaceId String
+  projectId   String?
+  folderId    String?
+  name        String
+  kind        MediaKind
+  mimeType    String
+  sizeBytes   BigInt
+  sha256      String?
+  status      MediaStatus @default(PROCESSING)
+  error       String?
+  rating      Int         @default(0)
+  flag        MediaFlag   @default(NONE)
+  favorite    Boolean     @default(false)
+  originalKey String
+  thumbKey    String?
+  previewKey  String?
+  proxyKey    String?
+  uploadedById String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  deletedAt   DateTime?
+
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  folder      MediaFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  metadata    MediaMetadata?
+  tags        MediaTag[]
+  collections CollectionItem[]
+  comments    Comment[]
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, kind])
+  @@index([projectId])
+}
+
+model MediaMetadata {
+  assetId String     @id
+  data    Json
+  asset   MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Tag {
+  id          String     @id @default(cuid())
+  workspaceId String
+  name        String
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  media       MediaTag[]
+
+  @@unique([workspaceId, name])
+}
+
+model MediaTag {
+  assetId String
+  tagId   String
+  asset   MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  tag     Tag        @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, tagId])
+  @@index([tagId])
+}
+
+model Collection {
+  id          String           @id @default(cuid())
+  workspaceId String
+  name        String
+  createdAt   DateTime         @default(now())
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items       CollectionItem[]
+
+  @@unique([workspaceId, name])
+}
+
+model CollectionItem {
+  collectionId String
+  assetId      String
+  addedAt      DateTime   @default(now())
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  asset        MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, assetId])
+}
+
+model Preset {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  kind        String
+  data        Json
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, name])
+}
+
+model UploadSession {
+  id            String       @id @default(cuid())
+  workspaceId   String
+  userId        String
+  projectId     String?
+  folderId      String?
+  fileName      String
+  declaredMime  String
+  sizeBytes     BigInt
+  partSizeBytes Int
+  partCount     Int
+  storageKey    String
+  /// Opaque multipart token returned by the storage adapter.
+  storageToken  String
+  status        UploadStatus @default(OPEN)
+  assetId       String?
+  expiresAt     DateTime
+  createdAt     DateTime     @default(now())
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parts         UploadPart[]
+
+  @@index([workspaceId, status])
+}
+
+/// One row per received part: parallel part uploads never race on a shared column.
+model UploadPart {
+  sessionId  String
+  partNumber Int
+  etag       String
+  size       Int
+  createdAt  DateTime      @default(now())
+  session    UploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, partNumber])
+}
+
+model AIJob {
+  id            String     @id @default(cuid())
+  workspaceId   String
+  projectId     String?
+  userId        String
+  operation     String
+  provider      String
+  demo          Boolean    @default(false)
+  prompt        String?
+  params        Json       @default("{}")
+  inputAssetId  String?
+  status        JobStatus  @default(QUEUED)
+  progress      Float      @default(0)
+  error         String?
+  resultAssetId String?
+  resultText    String?
+  decision      AiDecision @default(PENDING)
+  attempts      Int        @default(0)
+  createdAt     DateTime   @default(now())
+  finishedAt    DateTime?
+  workspace     Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project       Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user          User       @relation(fields: [userId], references: [id])
+
+  @@index([workspaceId, createdAt])
+}
+
+model ExportJob {
+  id          String    @id @default(cuid())
+  workspaceId String
+  projectId   String
+  userId      String
+  preset      String
+  fileName    String
+  version     Int
+  status      JobStatus @default(QUEUED)
+  progress    Float     @default(0)
+  error       String?
+  warnings    Json      @default("[]")
+  outputKey   String?
+  outputBytes BigInt?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@index([projectId, createdAt])
+}
+
+model Comment {
+  id          String       @id @default(cuid())
+  projectId   String
+  assetId     String?
+  authorId    String
+  parentId    String?
+  body        String
+  timecodeSec Float?
+  region      Json?
+  resolved    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  asset       MediaAsset?  @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  author      User         @relation(fields: [authorId], references: [id])
+  parent      Comment?     @relation("Thread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Comment[]    @relation("Thread")
+
+  @@index([projectId, createdAt])
+}
+
+/// Public review links (token-protected, optional expiry).
+model Review {
+  id          String    @id @default(cuid())
+  projectId   String
+  tokenHash   String    @unique
+  version     Int?
+  allowComments Boolean @default(true)
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Approval {
+  id         String         @id @default(cuid())
+  projectId  String
+  userId     String
+  version    Int
+  status     ApprovalStatus
+  note       String?
+  createdAt  DateTime       @default(now())
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User           @relation(fields: [userId], references: [id])
+
+  @@unique([projectId, userId, version])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model ActivityLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  actorId     String
+  action      String
+  targetType  String
+  targetId    String?
+  meta        Json?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       User      @relation(fields: [actorId], references: [id])
+
+  @@index([workspaceId, createdAt])
+}
+
+/// Running total of stored bytes per workspace (originals + derived + exports).
+model StorageUsage {
+  workspaceId String    @id
+  usedBytes   BigInt    @default(0)
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}

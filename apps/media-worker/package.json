@@ -1,0 +1,33 @@
+{
+  "name": "@forma/media-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BullMQ worker: media metadata, thumbnails, previews, proxies, waveforms and timeline renders",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsup src/main.ts src/processors.ts --format esm --target node22 --clean --dts",
+    "dev": "node --env-file-if-exists=../../.env --watch dist/main.js",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@forma/database": "workspace:*",
+    "@forma/project-core": "workspace:*",
+    "@forma/shared": "workspace:*",
+    "@forma/storage": "workspace:*",
+    "@forma/video-engine": "workspace:*",
+    "bullmq": "5.81.6",
+    "exifr": "7.1.3",
+    "sharp": "0.34.5"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/processors.d.ts",
+        "default": "./dist/processors.js"
+      }
+    }
+  }
+}

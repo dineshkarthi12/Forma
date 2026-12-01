@@ -1,0 +1,23 @@
+{
+  "name": "@forma/ai-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BullMQ worker running AI jobs through @forma/ai-adapters",
+  "type": "module",
+  "scripts": {
+    "build": "tsup src/main.ts --format esm --target node22 --clean",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@forma/ai-adapters": "workspace:*",
+    "@forma/database": "workspace:*",
+    "@forma/media-worker": "workspace:*",
+    "@forma/shared": "workspace:*",
+    "@forma/storage": "workspace:*",
+    "@forma/video-engine": "workspace:*",
+    "bullmq": "5.81.6",
+    "sharp": "0.34.5"
+  }
+}
