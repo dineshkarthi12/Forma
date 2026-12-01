@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+onlyBuiltDependencies:
+  - "@prisma/client"
+  - "@prisma/engines"
+  - prisma
+  - electron
+  - esbuild
+  - sharp
+  - "@node-rs/argon2"
+  - msgpackr-extract
+  - ffmpeg-static
+  - "@shopify/react-native-skia"

@@ -1,0 +1,24 @@
+{
+  "name": "forma",
+  "private": true,
+  "description": "FORMA — Professional Creative Studio. Web, mobile and desktop creative suite on one shared platform.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "turbo run build",
+    "build:packages": "turbo run build --filter=./packages/*",
+    "dev": "turbo run dev --parallel",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "db:migrate": "pnpm --filter @forma/database migrate:deploy",
+    "db:generate": "pnpm --filter @forma/database generate"
+  },
+  "devDependencies": {
+    "turbo": "2.11.13",
+    "typescript": "5.9.3",
+    "tsup": "8.5.1",
+    "vitest": "3.2.7",
+    "@types/node": "22.19.1"
+  }
+}

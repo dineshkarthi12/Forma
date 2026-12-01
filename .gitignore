@@ -1,0 +1,20 @@
+node_modules/
+dist/
+out/
+.next/
+.turbo/
+.expo/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+# local dev storage for the API's filesystem storage adapter
+.storage/
+apps/desktop/release/
+apps/mobile/android/
+apps/mobile/ios/
+test-results/
+playwright-report/
+*.tsbuildinfo
