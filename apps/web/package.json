@@ -1,0 +1,39 @@
+{
+  "name": "@forma/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FORMA Web: marketing site and browser creative workspace",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"web is covered by e2e (pnpm --filter @forma/web e2e)\"",
+    "e2e": "playwright test --trace off"
+  },
+  "dependencies": {
+    "@forma/api-client": "workspace:*",
+    "@forma/design-system": "workspace:*",
+    "@forma/editor-ui": "workspace:*",
+    "@forma/image-engine": "workspace:*",
+    "@forma/project-core": "workspace:*",
+    "@forma/shared": "workspace:*",
+    "@forma/ui": "workspace:*",
+    "@forma/video-engine": "workspace:*",
+    "@fontsource-variable/inter": "5.3.0",
+    "lucide-react": "0.577.0",
+    "next": "15.5.29",
+    "react": "19.0.9",
+    "react-dom": "19.0.9",
+    "@forma/editor-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/react": "19.0.14",
+    "@types/react-dom": "19.0.6",
+    "autoprefixer": "10.7.1",
+    "postcss": "8.5.34",
+    "tailwindcss": "3.4.19",
+    "@axe-core/playwright": "4.14.1"
+  }
+}

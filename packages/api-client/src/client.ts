@@ -31,7 +31,7 @@ type Query = Record<string, string | number | boolean | undefined | null>;
 export class FormaClient {
   constructor(readonly opts: ClientOptions) {}
 
-  async request<T>(method: string, path: string, opts: { body?: unknown; query?: Query; raw?: BodyInit; signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
+  async request<T>(method: string, path: string, opts: { body?: unknown; query?: Query; raw?: BodyInit; signal?: AbortSignal; headers?: Record<string, string>; keepalive?: boolean } = {}): Promise<T> {
     const url = new URL(this.opts.baseUrl.replace(/\/$/, "") + path, "http://placeholder");
     for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
     const headers: Record<string, string> = { "X-Forma-Client": this.opts.client, ...opts.headers };
@@ -45,7 +45,7 @@ export class FormaClient {
     const target = /^https?:/.test(this.opts.baseUrl) ? url.toString() : url.pathname + url.search;
     let res: Response;
     try {
-      res = await (this.opts.fetch ?? fetch)(target, { method, headers, body, signal: opts.signal, credentials: this.opts.client === "web" ? "include" : "omit" });
+      res = await (this.opts.fetch ?? fetch)(target, { method, headers, body, signal: opts.signal, keepalive: opts.keepalive, credentials: this.opts.client === "web" ? "include" : "omit" });
     } catch (e) {
       if ((e as Error).name === "AbortError") throw e;
       throw new ApiClientError(0, "NETWORK", "Could not reach FORMA. Check your connection and try again.");
@@ -91,7 +91,9 @@ export class FormaClient {
   deleteProject = (pid: string) => this.request<void>("DELETE", `/projects/${pid}`);
   versions = (pid: string) => this.request<Page<ProjectVersionDto>>("GET", `/projects/${pid}/versions`);
   version = (pid: string, n: number | "head") => this.request<ProjectVersionDto & { document: Record<string, unknown> }>("GET", `/projects/${pid}/versions/${n}`);
-  saveVersion = (pid: string, input: SaveVersionInput) => this.request<ProjectVersionDto>("POST", `/projects/${pid}/versions`, { body: input });
+  /** `keepalive` lets a save started during page unload complete in the background. */
+  saveVersion = (pid: string, input: SaveVersionInput, opts: { keepalive?: boolean } = {}) =>
+    this.request<ProjectVersionDto>("POST", `/projects/${pid}/versions`, { body: input, keepalive: opts.keepalive });
 
   // ── media ─────────────────────────────────────────────────────────
   media = (wid: string, q: Query = {}) => this.request<Page<MediaAssetDto>>("GET", `/workspaces/${wid}/media`, { query: q });

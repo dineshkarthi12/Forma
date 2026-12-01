@@ -1,0 +1,13 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+export const FIXTURES = join(__dirname, ".fixtures");
+
+export default function globalSetup() {
+  mkdirSync(FIXTURES, { recursive: true });
+  const ff = (args: string[]) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
+  if (!existsSync(join(FIXTURES, "ridge.jpg"))) ff(["-f", "lavfi", "-i", "testsrc2=s=1600x1000", "-frames:v", "1", "-q:v", "3", join(FIXTURES, "ridge.jpg")]);
+  if (!existsSync(join(FIXTURES, "clip.mp4")))
+    ff(["-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", join(FIXTURES, "clip.mp4")]);
+}

@@ -18,3 +18,4 @@ apps/mobile/ios/
 test-results/
 playwright-report/
 *.tsbuildinfo
+apps/web/e2e/.fixtures/

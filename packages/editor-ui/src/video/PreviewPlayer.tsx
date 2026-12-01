@@ -1,5 +1,5 @@
 import { resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
-import { useEffect, useRef } from "react";
+import { useEffect, useReducer, useRef } from "react";
 
 export interface PlayableAsset {
   id: string;
@@ -21,6 +21,8 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
   const canvas = useRef<HTMLCanvasElement>(null);
   const pool = useRef(new Map<string, HTMLVideoElement | HTMLImageElement>());
   const assetMap = useRef(new Map<string, PlayableAsset>());
+  // Media decodes asynchronously: repaint when a seek lands or a frame/image loads.
+  const [, repaint] = useReducer((x: number) => x + 1, 0);
   assetMap.current = new Map(assets.map((a) => [a.id, a]));
 
   const element = (assetId: string) => {
@@ -30,12 +32,15 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
       if (a.kind === "IMAGE") {
         el = new Image();
         el.crossOrigin = "anonymous";
+        el.onload = () => repaint();
         el.src = a.url;
       } else {
         const v = document.createElement("video");
         v.crossOrigin = "anonymous";
         v.preload = "auto";
         v.playsInline = true;
+        v.addEventListener("seeked", () => repaint());
+        v.addEventListener("loadeddata", () => repaint());
         v.src = a.url;
         el = v;
       }
