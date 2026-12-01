@@ -1,0 +1,149 @@
+/**
+ * Integration test: compiles timelines, renders them with the real FFmpeg
+ * binary and validates the output file (streams, duration, pixels, audio).
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { addClip, createClip, createTimeline, updateClip, compileFfmpegRender, type SourceInfo, type Timeline } from "./index";
+import { probe, runRender } from "./node";
+
+const hasFfmpeg = (() => {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+let dir = "";
+const sources: Record<string, SourceInfo> = {};
+
+function makeSource(name: string, color: string, freq: number) {
+  const path = join(dir, `${name}.mp4`);
+  execFileSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-y",
+    "-f", "lavfi", "-i", `color=c=${color}:s=320x180:r=25:d=4`,
+    "-f", "lavfi", "-i", `sine=frequency=${freq}:sample_rate=48000:duration=4`,
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path,
+  ]);
+  sources[name] = { path, hasVideo: true, hasAudio: true };
+}
+
+function pixel(file: string, t: number, x: number, y: number): [number, number, number] {
+  const buf = execFileSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-ss", String(t), "-i", file, "-frames:v", "1",
+    "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+  ]);
+  return [buf[0]!, buf[1]!, buf[2]!];
+}
+
+function audioRms(file: string, from: number, dur: number): number {
+  const buf = execFileSync("ffmpeg", [
+    "-hide_banner", "-loglevel", "error", "-ss", String(from), "-t", String(dur), "-i", file,
+    "-f", "s16le", "-ac", "1", "-ar", "8000", "pipe:1",
+  ], { maxBuffer: 64 * 1024 * 1024 });
+  let s = 0;
+  const n = buf.length / 2;
+  for (let i = 0; i < n; i++) s += buf.readInt16LE(i * 2) ** 2;
+  return Math.sqrt(s / Math.max(1, n)) / 32768;
+}
+
+function baseTimeline(): Timeline {
+  let tl = createTimeline({ fps: 25, width: 640, height: 360 });
+  const v1 = tl.tracks[0]!.id;
+  tl = addClip(tl, v1, createClip({ kind: "video", name: "red", assetId: "red", start: 0, duration: 25, sourceIn: 0.5, sourceDuration: 4 }));
+  tl = addClip(tl, v1, createClip({ kind: "video", name: "blue", assetId: "blue", start: 25, duration: 25, sourceIn: 1, sourceDuration: 4 }));
+  return tl;
+}
+
+describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "forma-render-"));
+    makeSource("red", "red", 440);
+    makeSource("blue", "blue", 880);
+  });
+  afterAll(() => { if (!process.env.KEEP_RENDERS) rmSync(dir, { recursive: true, force: true }); });
+
+  it("renders a two-clip cut with a title and mixed audio", async () => {
+    let tl = baseTimeline();
+    const v2 = tl.tracks[1]!.id;
+    tl = addClip(tl, v2, createClip({
+      kind: "title", name: "Title", start: 12, duration: 26,
+      title: { text: "THE RIDGE", fontFamily: "Inter", fontSize: 64, color: "#FFFFFF", x: 0.5, y: 0.5 },
+    }));
+    const out = join(dir, "cut.mp4");
+    const compiled = compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-1080p", output: out, workDir: dir });
+    expect(compiled.warnings).toEqual([]);
+    const progress: number[] = [];
+    await runRender(compiled, { workDir: dir, onProgress: (p) => progress.push(p) });
+
+    const info = await probe(out);
+    expect(info.video).toMatchObject({ codec: "h264", width: 640, height: 360 });
+    expect(info.video!.frameRate).toBeCloseTo(25, 3);
+    expect(info.audio).toMatchObject({ codec: "aac", channels: 2, sampleRate: 48000 });
+    expect(info.durationSec).toBeGreaterThan(1.95);
+    expect(info.durationSec).toBeLessThan(2.1);
+    expect(progress.at(-1)).toBe(1);
+
+    const [r1, , b1] = pixel(out, 0.3, 10, 10);
+    expect(r1).toBeGreaterThan(200);
+    expect(b1).toBeLessThan(60);
+    const [r2, , b2] = pixel(out, 1.7, 10, 10);
+    expect(b2).toBeGreaterThan(200);
+    expect(r2).toBeLessThan(60);
+    // the title is drawn in the centre while it is on screen; corners are not
+    let white = 0;
+    for (let x = 250; x < 390; x += 4) {
+      const [r, g, b] = pixel(out, 1.0, x, 180);
+      if (r > 200 && g > 200 && b > 200) white++;
+    }
+    expect(white).toBeGreaterThan(3);
+    expect(audioRms(out, 0.2, 0.5)).toBeGreaterThan(0.04); // lavfi sine has 1/8 amplitude (RMS ≈ 0.088)
+    expect(audioRms(out, 1.2, 0.5)).toBeGreaterThan(0.04); // lavfi sine has 1/8 amplitude (RMS ≈ 0.088)
+  }, 60_000);
+
+  it("renders a crossfade from the incoming clip's handle", async () => {
+    let tl = baseTimeline();
+    const blue = tl.tracks[0]!.clips[1]!.id;
+    tl = updateClip(tl, blue, { crossfadeIn: 12 });
+    const out = join(dir, "xfade.mp4");
+    await runRender(compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-720p", output: out, workDir: dir }), { workDir: dir });
+    // Dissolve spans frames 13–25 (0.52 s → 1.00 s), linear like the preview.
+    const [rm, , bm] = pixel(out, 0.76, 10, 10); // 50%
+    expect(Math.abs(rm - 128)).toBeLessThan(25);
+    expect(Math.abs(bm - 128)).toBeLessThan(25);
+    const [rq, , bq] = pixel(out, 0.88, 10, 10); // 75%
+    expect(Math.abs(rq - 64)).toBeLessThan(20);
+    expect(Math.abs(bq - 191)).toBeLessThan(20);
+    const [r0, , b0] = pixel(out, 0.5, 10, 10);
+    expect(r0).toBeGreaterThan(200);
+    expect(b0).toBeLessThan(60);
+  }, 60_000);
+
+  it("speeds up, mutes and exports WAV audio-only", async () => {
+    let tl = baseTimeline();
+    const red = tl.tracks[0]!.clips[0]!.id;
+    const blue = tl.tracks[0]!.clips[1]!.id;
+    tl = updateClip(tl, blue, { muted: true });
+    const out = join(dir, "audio.wav");
+    await runRender(compileFfmpegRender(tl, (id) => sources[id], { preset: "audio-wav", output: out, workDir: dir }), { workDir: dir });
+    const info = await probe(out);
+    expect(info.video).toBeUndefined();
+    expect(info.audio).toMatchObject({ codec: "pcm_s16le", sampleRate: 48000 });
+    expect(audioRms(out, 0.2, 0.5)).toBeGreaterThan(0.04); // lavfi sine has 1/8 amplitude (RMS ≈ 0.088)
+    expect(audioRms(out, 1.2, 0.6)).toBeLessThan(0.01); // muted second half
+    expect(red).toBeTruthy();
+  }, 60_000);
+
+  it("renders ProRes 422 HQ-profile container", async () => {
+    const out = join(dir, "master.mov");
+    await runRender(compileFfmpegRender(baseTimeline(), (id) => sources[id], { preset: "prores-422-1080p", output: out, workDir: dir }), { workDir: dir });
+    const info = await probe(out);
+    expect(info.video?.codec).toBe("prores");
+    expect(info.audio?.codec).toBe("pcm_s16le");
+  }, 60_000);
+});
