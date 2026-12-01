@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: forma, POSTGRES_PASSWORD: forma, POSTGRES_DB: forma }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U forma" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-inter
+      - run: |
+          PGPASSWORD=forma psql -h localhost -U forma -c "CREATE DATABASE forma_test" -c "CREATE DATABASE forma_worker_test"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm -r --workspace-concurrency=1 test
+        env:
+          DATABASE_URL: postgresql://forma:forma@localhost:5432/forma_test?schema=public

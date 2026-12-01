@@ -1,40 +1,39 @@
 # Milestone tracker
 
-Status legend: ✅ done (with evidence) · 🟡 in progress / partial · ⬜ not started
+Status: ✅ done (with evidence) · 🟡 partial · ⬜ not started. Details per
+capability: [capability-matrix.md](capability-matrix.md).
 
-| # | Milestone | Status | Evidence / notes |
+| # | Milestone | Status | Evidence |
 | --- | --- | --- | --- |
-| 0 | Repository audit & planning | ✅ | Repo was empty. Architecture, risk register, capability matrix written. |
-| 1 | Brand & design system | ⬜ | |
-| 2 | Web application foundation | ⬜ | |
-| 3 | Mobile application foundation | ⬜ | |
-| 4 | Desktop application foundation | ⬜ | |
-| 5 | Backend & cloud foundation | ⬜ | |
-| 6 | Photo editing MVP | ⬜ | |
-| 7 | Video editing MVP | ⬜ | |
-| 8 | Advanced media engine | ⬜ | |
-| 9 | Colour & motion | ⬜ | |
-| 10 | AI Studio | ⬜ | |
-| 11 | Collaboration & sync | ⬜ | |
+| 0 | Repository audit & planning | ✅ | Repo was empty; architecture, risks, roadmap in `docs/` |
+| 1 | Brand & design system | ✅ | `@forma/design-system` (9 tests incl. WCAG contrast), `@forma/ui` (7 tests), RN theme |
+| 2 | Web application foundation | ✅ | 28 routes build; Playwright marketing + auth tests; axe |
+| 3 | Mobile application foundation | 🟡 | All screens, auth, picker, uploads; tsc + Hermes bundles. Device run outstanding |
+| 4 | Desktop application foundation | ✅ | Electron E2E: isolation, recovery, import, export, save, local render |
+| 5 | Backend & cloud foundation | ✅ | 19 API e2e tests on Postgres; workers 9 tests; S3 adapter untested live |
+| 6 | Photo editing MVP | ✅ | image-engine 21 tests; web E2E edit→persist→export |
+| 7 | Video editing MVP | ✅ | video-engine 29 tests (4 real FFmpeg renders); web E2E cloud render |
+| 8 | Advanced media engine | ⬜ | GPU, RAW (LibRaw), 16-bit, proxies on desktop |
+| 9 | Colour & motion | 🟡 | Engines (grade, LUT, scopes, keyframes) done; workspaces UI pending |
+| 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
+| 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge done; WebSockets, email pending |
 | 12 | Mobile creative workflows | ⬜ | |
-| 13 | Release readiness | ⬜ | |
+| 13 | Release readiness | 🟡 | CI workflow, Docker Compose added; signing, store builds, monitoring pending |
 
 ## Ordering decision
 
-Milestone 5 (backend) is built **before** the authenticated parts of
-Milestones 2–4. Sign-in, projects and media screens must talk to a real API;
-building them first would mean shipping fake flows, which the project rules forbid.
-The engines needed by Milestones 6, 7 and 9 (`image-engine`, `color-engine`,
-`video-engine`) are pure TypeScript with no UI dependency, so they are built
-early and tested in isolation.
+Milestone 5 was built before the authenticated parts of 2–4 so that no
+screen shipped with a fake backend. Engines for 6/7/9 are pure TypeScript and
+were built and tested first.
 
-## First implementation tasks
+## Recommended next steps
 
-1. Workspace tooling (pnpm, Turborepo, TypeScript base config).
-2. `@forma/design-system` tokens → CSS variables, Tailwind preset, RN theme.
-3. `@forma/shared` schemas and permission matrix.
-4. Engines with unit tests: image, colour, video (+ FFmpeg-validated render).
-5. Database schema + NestJS API with auth, workspaces, projects, uploads.
-6. Web marketing site + app shell + photo editor wired to the engines.
-7. Electron shell with secure IPC, local import, autosave/recovery.
-8. Expo app: auth, projects, media picker + upload.
+1. **M12/M3 completion:** run the Expo app on an Android device and iOS
+   simulator; add the mobile photo editor using Skia shaders driven by the same
+   `PhotoEdit` model.
+2. **M8:** WebGL2 implementation of the tone pipeline with golden-image tests
+   against the CPU engine; LibRaw adapter on desktop/server.
+3. **M9:** colour workspace UI (wheels + waveform/parade/vectorscope panels,
+   engines already exist); apply grades/LUTs in video renders via `lut3d`.
+4. **M10:** configure provider keys and add a live smoke-test job.
+5. **M11:** WebSocket events for job progress, comments and presence.

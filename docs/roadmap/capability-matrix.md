@@ -1,7 +1,94 @@
 # Capability matrix
 
-The honest source of truth for what works. Updated every milestone.
+The honest source of truth for what works. Legend: ✅ implemented & tested ·
+🟡 partial (limits noted) · 🧪 demo-only (labelled in UI) · ⬜ planned ·
+⛔ not possible on this platform. "Evidence" names the test that proves it.
 
-Legend: ✅ implemented & tested · 🟡 partial (limits noted) · 🧪 demo-only (labelled in UI) · ⬜ planned · ⛔ not possible on this platform
+Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 
-_Initial state (Milestone 0): every capability is ⬜ planned._
+## FORMA Photo
+
+| Capability | W | D | M | Evidence / notes |
+| --- | --- | --- | --- | --- |
+| Import JPEG/PNG/WebP/TIFF/AVIF | ✅ | ✅ | ✅ upload | api `uploads…sniffs the real type`; desktop E2E |
+| EXIF metadata (camera, lens, ISO, aperture, shutter, date), orientation | ✅ (S) | ⬜ | ✅ (S) | media-worker `extracts EXIF, honours orientation` |
+| Camera RAW | 🟡 | ⬜ | 🟡 | Embedded JPEG preview only (labelled "RAW · preview"); no demosaic — LibRaw adapter planned (M8) |
+| HEIC | ⛔ server decode | ⬜ | upload only | sharp prebuilt lacks HEVC; asset marked FAILED with reason |
+| White balance, exposure (+ highlight shoulder), contrast, highlights, shadows, whites, blacks | ✅ | ✅ | ⬜ (M12) | image-engine tests; web/desktop E2E |
+| Tone curves RGB/R/G/B (monotone) | ✅ | ✅ | ⬜ | color-engine `curves`; image-engine |
+| HSL 8-band mixer, vibrance, saturation | ✅ | ✅ | ⬜ | image-engine `HSL red saturation…` |
+| Sharpening, luminance + colour NR, vignette | ✅ | ✅ | ⬜ | image-engine `detail` |
+| Crop (aspect lock), straighten with auto-fit, rotate, flip | ✅ | ✅ | ⬜ | image-engine `geometry` |
+| Presets, auto tone, before/after, undo/redo | ✅ | ✅ | ⬜ | editor-core History; web E2E undo/redo |
+| Live histogram from rendered pixels | ✅ | ✅ | ⬜ | color-engine `scopes` |
+| Non-destructive edits saved to project versions | ✅ | ✅ (.forma) | ⬜ | web E2E reload persists; desktop E2E save |
+| Full-res export JPEG/PNG/WebP (8-bit sRGB) | ✅ | ✅ | ⬜ | web E2E checks SOF dimensions; desktop E2E |
+| Layers, masks, blend modes, healing/clone, text, shapes | ⬜ | ⬜ | ⬜ | M8+ |
+| 16-bit / print colour profiles export | ⬜ | ⬜ | ⬜ | M8 |
+| GPU (WebGL/WebGPU) rendering | ⬜ | ⬜ | ⬜ | CPU worker today — see performance below |
+| Batch processing | ⬜ | ⬜ | ⬜ | |
+
+## FORMA Video
+
+| Capability | W | D | M | Evidence / notes |
+| --- | --- | --- | --- | --- |
+| Import MP4/MOV/MKV/WebM, probe metadata | ✅ (S) | ✅ | ✅ upload | media-worker test; desktop E2E (ffprobe) |
+| 720p H.264 proxies, thumbnails, waveforms | ✅ (S) | ⬜ | (S) | media-worker `probes video, generates…` |
+| Multitrack timeline, linked A/V | ✅ | ✅ | ⬜ | video-engine `moves linked A/V` |
+| Overwrite/insert, trim, ripple, roll, slip, slide, split, snapping, markers | ✅ | ✅ | ⬜ | video-engine ops tests (25) |
+| Speed, reverse, fades, cross-dissolves, titles | ✅ | ✅ | ⬜ | render integration tests |
+| Transform keyframes with bezier easing | ✅ | ✅ | ⬜ | keyframes tests; render: x/y/rotation exact; scale/opacity keyframes render at first value with a visible warning |
+| Preview playback | 🟡 | 🟡 | ⬜ | Canvas compositor over proxies; reversed clips preview as stills while playing |
+| Render H.264 720p/1080p/2160p, ProRes 422, WAV | ✅ cloud | ✅ local | ⬜ | render tests validate with ffprobe + pixel/audio sampling; web E2E cloud render |
+| Render cancellation | ✅ | ✅ | — | worker `skips jobs cancelled`; API cancel |
+| Multicam, nested sequences, captions track, speed ramps, stabilisation | ⬜ | ⬜ | ⬜ | |
+| Browser-side encode (WebCodecs) | ⬜ | — | — | |
+
+## FORMA Color / Motion / AI
+
+| Capability | Status | Evidence / notes |
+| --- | --- | --- |
+| Lift/gamma/gain/offset, contrast pivot, hue curves | ✅ engine · ⬜ UI | color-engine tests; dedicated colour workspace UI planned (M9) |
+| .cube LUT parse (1D/3D) + apply with strength | ✅ W/D photo | color-engine; LUT upload validated by API test |
+| Waveform, RGB parade, vectorscope | ✅ engine · ⬜ UI | histogram is shown; other scopes need panels (M9) |
+| Shot matching | ✅ engine | color-engine `shot matching` |
+| Graph editor, shapes, masks, tracking, chroma key | ⬜ | M9 |
+| AI provider adapters: OpenAI (images, Whisper captions), Stability (generate, remove bg, erase, inpaint, outpaint, upscale) | 🟡 | Request shapes tested with mocked transport; **not run against live services** (no keys in this environment) |
+| AI job queue, progress, accept/reject, retry, plan limits | ✅ | API + ai-worker tests |
+| Demo mode (classical Lanczos upscale / median denoise) | 🧪 | Labelled "Demo · not AI" everywhere |
+| Text/image-to-video, frame interpolation | ⬜ | |
+
+## FORMA Studio & platform
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Auth (Argon2id, hashed opaque sessions, cookie/bearer, CSRF header, rate limit) | ✅ | api auth tests, rate-limit test |
+| Workspaces, 8 roles, server-side RBAC, invites | ✅ | api RBAC test |
+| Projects, versions, optimistic concurrency, 3-way merge | ✅ | api parallel-save test; project-core merge tests |
+| Resumable chunked uploads, signature sniffing, quotas | ✅ | api uploads tests; api-client uploader tests |
+| Signed private downloads with Range | ✅ | api signed files test |
+| Comments (time-coded), approvals, review links, notifications, activity log | ✅ | api RBAC test; review link test |
+| Folders, collections, tags, ratings, flags, favourites | ✅ | api media test |
+| Storage: filesystem | ✅ | storage tests |
+| Storage: S3-compatible | 🟡 | Implemented with AWS SDK; not exercised against S3/MinIO here |
+| Real-time updates (WebSockets) | ⬜ | Clients poll job status today |
+| Email delivery (invites) | ⬜ | Invite link shown to inviter |
+| Payments | ⬜ | Plans exist; checkout returns PROVIDER_UNAVAILABLE |
+| Malware scanning | ⬜ | Hook point in upload completion |
+
+## Platforms
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Web marketing site (14 routes) | ✅ | Playwright + axe (no serious violations) |
+| Web app | ✅ | Playwright journeys (photo, video, auth) |
+| Desktop: secure IPC, local import, .forma save/open, autosave + crash recovery, menus, local render | ✅ Linux/Xvfb | Electron E2E; Windows/macOS packaging configured, **not built/signed here** |
+| Mobile: onboarding, auth, tabs, projects, media, native picker/camera, resumable upload | 🟡 | tsc + unit test + Metro/Hermes bundles for Android & iOS. **Not run on a device/simulator** in this environment |
+| Mobile photo/video editing, offline queue UI | ⬜ | M12 (SyncQueue engine exists and is tested) |
+
+## Performance (measured, CPU, Node 22, 4 vCPU)
+
+`node packages/image-engine/bench/render.bench.mjs` — full edit incl. detail:
+1.7 MP ≈ 650 ms, 12 MP ≈ 5 s; tone-only 1.7 MP ≈ 390 ms. Interactive previews
+render at ≤1600 px in a Web Worker and skip detail while dragging. A GPU
+path is required for real-time full-resolution editing (M8).
