@@ -10,6 +10,12 @@ export interface RenderOptions {
   lut?: Lut | null;
   /** Skip spatial filters (fast interactive preview while dragging). */
   skipDetail?: boolean;
+  /**
+   * Ratio of the source's resolution to the original's (e.g. 0.25 when
+   * rendering from a preview proxy) so sharpening/NR radii stay true to the
+   * full-resolution result. Defaults to `scale`.
+   */
+  detailScale?: number;
 }
 
 /**
@@ -20,7 +26,7 @@ export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions
   const scale = opts.scale ?? 1;
   const geo = renderGeometry(src, edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
-  if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, scale);
+  if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
   const out = geo.data; // reuse buffer; alpha already set by geometry
   const n = geo.width * geo.height;
   for (let p = 0; p < n; p++) {

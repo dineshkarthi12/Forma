@@ -1,0 +1,370 @@
+import { autoTone, BUILT_IN_PRESETS, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
+import { History, matchShortcut } from "@forma/editor-core";
+import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
+import { Columns2, Crop, Download, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { CropOverlay } from "./CropOverlay";
+import { CurveEditor } from "./CurveEditor";
+import { encodeImage } from "./decode";
+import { Histogram } from "./Histogram";
+import { RenderClient, type Rendered, type WorkerFactory } from "./render-client";
+
+export interface PhotoEditorProps {
+  /** Decoded original pixels (EXIF orientation already applied). */
+  source: RgbaImage;
+  sourceName: string;
+  initialEdit?: PhotoEdit;
+  /** Called (debounced by the host) whenever the edit changes. */
+  onEditChange?: (edit: PhotoEdit) => void;
+  workerFactory?: WorkerFactory;
+  luts?: Array<{ id: string; name: string; text: string }>;
+  /** Host-specific toolbar content (save state, share…). */
+  toolbarExtra?: ReactNode;
+  /** Optional host export handler (e.g. save to disk on desktop). Defaults to a browser download. */
+  onExport?: (blob: Blob, fileName: string) => Promise<void> | void;
+}
+
+type Tool = "adjust" | "crop";
+const ASPECTS: Array<{ id: string; label: string; ratio: number | null }> = [
+  { id: "free", label: "Free", ratio: null },
+  { id: "original", label: "Original", ratio: -1 },
+  { id: "1:1", label: "1 : 1", ratio: 1 },
+  { id: "4:5", label: "4 : 5", ratio: 4 / 5 },
+  { id: "3:2", label: "3 : 2", ratio: 3 / 2 },
+  { id: "16:9", label: "16 : 9", ratio: 16 / 9 },
+  { id: "2.39:1", label: "2.39 : 1", ratio: 2.39 },
+];
+
+function useHistory(h: History<PhotoEdit>) {
+  return useSyncExternalStore(
+    useCallback((cb) => h.subscribe(cb), [h]),
+    () => h.state,
+    () => h.state,
+  );
+}
+
+export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport }: PhotoEditorProps) {
+  const toast = useToast();
+  const history = useMemo(() => new History<PhotoEdit>(initialEdit ?? defaultPhotoEdit(), { coalesceWindowMs: 1200 }), [source]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edit = useHistory(history);
+  const [draft, setDraft] = useState<PhotoEdit | null>(null); // live value during drags
+  const current = draft ?? edit;
+  const client = useMemo(() => new RenderClient(workerFactory), [workerFactory]);
+  const [ready, setReady] = useState(false);
+  const [rendered, setRendered] = useState<Rendered | null>(null);
+  const [original, setOriginal] = useState<Rendered | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [tool, setTool] = useState<Tool>("adjust");
+  const [aspect, setAspect] = useState("free");
+  const [curveCh, setCurveCh] = useState<"master" | "r" | "g" | "b">("master");
+  const [hslMode, setHslMode] = useState<"hue" | "saturation" | "luminance">("saturation");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const lutText = luts.find((l) => l.id === current.lutAssetId)?.text ?? null;
+
+  // load source into the worker
+  useEffect(() => {
+    let alive = true;
+    setReady(false);
+    client.load(source).then(async () => {
+      if (!alive) return;
+      setReady(true);
+      setOriginal(await client.preview(defaultPhotoEdit()));
+    }, (e: Error) => setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [client, source]);
+  useEffect(() => () => client.dispose(), [client]);
+
+  // render on every change (latest wins); skip costly detail while dragging
+  useEffect(() => {
+    if (!ready) return;
+    const renderEdit: PhotoEdit = tool === "crop" ? { ...current, geometry: { ...current.geometry, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: current.geometry.straighten } } : current;
+    let alive = true;
+    client.preview(renderEdit, { skipDetail: draft !== null, lutText }).then((r) => alive && r && setRendered(r), (e: Error) => setError(e.message));
+    return () => {
+      alive = false;
+    };
+  }, [client, ready, current, draft, tool, lutText]);
+
+  useEffect(() => {
+    onEditChange?.(edit);
+  }, [edit, onEditChange]);
+
+  // paint
+  const shown = compare ? original : rendered;
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c || !shown) return;
+    c.width = shown.width;
+    c.height = shown.height;
+    c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(shown.data), shown.width, shown.height), 0, 0);
+  }, [shown]);
+
+  // edit helpers
+  const live = (patch: PhotoEditPatch) => setDraft(patchPhotoEdit(current, patch));
+  const commit = (label: string, patch?: PhotoEditPatch, key?: string) => {
+    const next = patch ? patchPhotoEdit(current, patch) : current;
+    setDraft(null);
+    history.commit(next, label, key);
+  };
+  const basicSlider = (key: keyof PhotoEdit["basic"], label: string, min = -100, max = 100, step = 1, gradient?: string) => (
+    <Slider key={key} label={label} min={min} max={max} step={step} value={current.basic[key]} trackGradient={gradient}
+      format={key === "exposure" ? (v) => `${v > 0 ? "+" : ""}${v.toFixed(2)} EV` : undefined}
+      onChange={(v) => live({ basic: { [key]: v } })} onCommit={(v) => commit(label, { basic: { [key]: v } }, `basic.${key}`)} />
+  );
+
+  // keyboard shortcuts
+  useEffect(() => {
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable]")) return;
+      const s = matchShortcut(e, "photo", isMac);
+      if (!s) return;
+      e.preventDefault();
+      if (s.id === "edit.undo") history.undo();
+      else if (s.id === "edit.redo") history.redo();
+      else if (s.id === "photo.compare") setCompare((c) => !c);
+      else if (s.id === "photo.crop") setTool((t) => (t === "crop" ? "adjust" : "crop"));
+      else if (s.id === "file.export") setExportOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [history]);
+
+  const oriented = orientedSize(source.width, source.height, current.geometry.orientation);
+  const setAspectCrop = (id: string) => {
+    setAspect(id);
+    const a = ASPECTS.find((x) => x.id === id)!;
+    if (a.ratio === null) return;
+    const ratio = a.ratio === -1 ? oriented.width / oriented.height : a.ratio;
+    commit("Crop aspect", { geometry: { crop: maxCropForStraighten(oriented.width, oriented.height, current.geometry.straighten, ratio) } });
+  };
+  const rotate = (dir: 1 | -1) => {
+    const o = (((current.geometry.orientation + dir * 90) % 360) + 360) % 360 as 0 | 90 | 180 | 270;
+    commit(dir > 0 ? "Rotate right" : "Rotate left", { geometry: { orientation: o, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: 0 } });
+  };
+
+  if (error) return <div className="p-8 text-body-sm text-danger" role="alert">{error}</div>;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-bg">
+      {/* toolbar */}
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border bg-surface px-2">
+        <IconButton label="Undo (⌘Z)" onClick={() => history.undo()} disabled={!history.canUndo}><Undo2 size={16} /></IconButton>
+        <IconButton label="Redo (⇧⌘Z)" onClick={() => history.redo()} disabled={!history.canRedo}><Redo2 size={16} /></IconButton>
+        <div className="mx-1 h-5 w-px bg-border" />
+        <IconButton label="Adjust" active={tool === "adjust"} onClick={() => setTool("adjust")}><Sparkles size={16} /></IconButton>
+        <IconButton label="Crop & rotate (C)" active={tool === "crop"} onClick={() => setTool(tool === "crop" ? "adjust" : "crop")}><Crop size={16} /></IconButton>
+        <IconButton label="Before / after (\)" active={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={16} /></IconButton>
+        <div className="mx-1 h-5 w-px bg-border" />
+        <Button size="sm" variant="ghost" icon={<Wand2 size={14} />} onClick={() => original && commit("Auto tone", { basic: autoTone({ width: original.width, height: original.height, data: original.data }) })}>Auto</Button>
+        <Button size="sm" variant="ghost" onClick={() => commit("Reset", defaultPhotoEdit() as PhotoEditPatch)}>Reset</Button>
+        <div className="flex-1" />
+        <span className="hidden truncate px-2 text-caption text-text-secondary md:inline" title={sourceName}>{sourceName}</span>
+        {rendered && <Badge tone="neutral" className="hidden font-mono lg:inline-flex">{Math.round(rendered.ms)} ms</Badge>}
+        {toolbarExtra}
+        <Button size="sm" variant="primary" icon={<Download size={14} />} onClick={() => setExportOpen(true)}>Export</Button>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        {/* presets */}
+        <aside className="hidden w-52 shrink-0 overflow-y-auto border-r border-border bg-surface xl:block" aria-label="Presets">
+          <p className="px-3 pt-3 text-label uppercase tracking-[0.06em] text-text-secondary">Presets</p>
+          {(["Essentials", "Film", "Cinematic", "B&W"] as const).map((g) => (
+            <div key={g} className="px-2 pt-2">
+              <p className="px-1 pb-1 text-caption text-text-muted">{g}</p>
+              {BUILT_IN_PRESETS.filter((p) => p.group === g).map((p) => (
+                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, ...p.patch })}
+                  className="block w-full rounded-sm px-2 py-1.5 text-left text-body-sm text-text hover:bg-surface2 focus-visible:outline-none focus-visible:shadow-focus">
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          ))}
+        </aside>
+
+        {/* canvas */}
+        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-6">
+          {!ready && <div className="flex items-center gap-2 text-body-sm text-text-secondary"><Spinner /> Preparing image…</div>}
+          {ready && (
+            <div className="relative max-h-full max-w-full">
+              <canvas ref={canvasRef} className="block max-h-[calc(100vh-180px)] max-w-full object-contain shadow-md" aria-label={compare ? "Original image" : "Edited image"} />
+              {tool === "crop" && rendered && !compare && (
+                <CropOverlay crop={current.geometry.crop} aspect={(() => {
+                  const a = ASPECTS.find((x) => x.id === aspect)!;
+                  return a.ratio === null ? null : a.ratio === -1 ? oriented.width / oriented.height : a.ratio;
+                })()} frameAspect={oriented.width / oriented.height}
+                  onChange={(crop) => live({ geometry: { crop } })} onCommit={(crop) => commit("Crop", { geometry: { crop } }, "crop")} />
+              )}
+              {compare && <span className="absolute left-2 top-2 rounded-sm bg-text/70 px-2 py-0.5 text-caption text-white">Before</span>}
+            </div>
+          )}
+        </div>
+
+        {/* adjustments */}
+        <aside className="w-[300px] shrink-0 overflow-y-auto border-l border-border bg-surface" aria-label="Adjustments">
+          <div className="border-b border-border p-3"><Histogram image={rendered} /></div>
+          {tool === "crop" ? (
+            <PanelSection title="Crop & rotate">
+              <div className="space-y-3">
+                <Field label="Aspect ratio">{(p) => (
+                  <Select {...p} value={aspect} onChange={(e) => setAspectCrop(e.target.value)}>
+                    {ASPECTS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+                  </Select>
+                )}</Field>
+                <Slider label="Straighten" min={-45} max={45} step={0.1} value={current.geometry.straighten} format={(v) => `${v.toFixed(1)}°`}
+                  onChange={(v) => live({ geometry: { straighten: v, crop: maxCropForStraighten(oriented.width, oriented.height, v, (current.geometry.crop.w * oriented.width) / (current.geometry.crop.h * oriented.height)) } })}
+                  onCommit={() => commit("Straighten", undefined, "straighten")} />
+                <div className="flex gap-1">
+                  <IconButton label="Rotate left" onClick={() => rotate(-1)}><RotateCcw size={16} /></IconButton>
+                  <IconButton label="Rotate right" onClick={() => rotate(1)}><RotateCw size={16} /></IconButton>
+                  <IconButton label="Flip horizontal" active={current.geometry.flipH} onClick={() => commit("Flip", { geometry: { flipH: !current.geometry.flipH } })}><FlipHorizontal2 size={16} /></IconButton>
+                  <IconButton label="Flip vertical" active={current.geometry.flipV} onClick={() => commit("Flip", { geometry: { flipV: !current.geometry.flipV } })}><FlipVertical2 size={16} /></IconButton>
+                  <IconButton label="Reset crop" onClick={() => commit("Reset crop", { geometry: { crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: 0 } })}><Maximize size={16} /></IconButton>
+                </div>
+                <Button size="sm" variant="primary" className="w-full" onClick={() => setTool("adjust")}>Done</Button>
+              </div>
+            </PanelSection>
+          ) : (
+            <>
+              <PanelSection title="White balance">
+                {basicSlider("temperature", "Temperature", -100, 100, 1, "linear-gradient(90deg,#3d7fd6,#e9eef0,#e0a23b)")}
+                {basicSlider("tint", "Tint", -100, 100, 1, "linear-gradient(90deg,#3fae5b,#eef0ee,#c25bb5)")}
+              </PanelSection>
+              <PanelSection title="Tone">
+                {basicSlider("exposure", "Exposure", -5, 5, 0.01)}
+                {basicSlider("contrast", "Contrast")}
+                {basicSlider("highlights", "Highlights")}
+                {basicSlider("shadows", "Shadows")}
+                {basicSlider("whites", "Whites")}
+                {basicSlider("blacks", "Blacks")}
+              </PanelSection>
+              <PanelSection title="Presence">
+                {basicSlider("vibrance", "Vibrance")}
+                {basicSlider("saturation", "Saturation")}
+              </PanelSection>
+              <PanelSection title="Tone curve" defaultOpen={false}>
+                <Tabs label="Curve channel" size="sm" className="mb-2" value={curveCh} onChange={setCurveCh}
+                  items={[{ id: "master", label: "RGB" }, { id: "r", label: "Red" }, { id: "g", label: "Green" }, { id: "b", label: "Blue" }]} />
+                <CurveEditor points={current.toneCurve[curveCh]} color={{ master: "#242C2B", r: "#D2473D", g: "#2F9E5B", b: "#3570C8" }[curveCh]}
+                  onChange={(pts) => live({ toneCurve: { [curveCh]: pts } })} onCommit={() => commit("Tone curve", undefined, `curve.${curveCh}`)} />
+              </PanelSection>
+              <PanelSection title="Colour mixer (HSL)" defaultOpen={false}>
+                <Tabs label="HSL property" size="sm" className="mb-2" value={hslMode} onChange={setHslMode}
+                  items={[{ id: "hue", label: "Hue" }, { id: "saturation", label: "Saturation" }, { id: "luminance", label: "Luminance" }]} />
+                {HSL_BANDS.map((band: HslBand) => (
+                  <Slider key={band} label={band[0]!.toUpperCase() + band.slice(1)} min={-100} max={100} value={current.hsl[band][hslMode]}
+                    onChange={(v) => live({ hsl: { ...current.hsl, [band]: { ...current.hsl[band], [hslMode]: v } } })}
+                    onCommit={() => commit(`HSL ${band}`, undefined, `hsl.${band}.${hslMode}`)} />
+                ))}
+              </PanelSection>
+              <PanelSection title="Detail" defaultOpen={false}>
+                <Slider label="Sharpening" min={0} max={150} value={current.detail.sharpenAmount} onChange={(v) => live({ detail: { sharpenAmount: v } })} onCommit={() => commit("Sharpening", undefined, "sharpen")} />
+                <Slider label="Radius" min={0.5} max={3} step={0.1} defaultValue={1} value={current.detail.sharpenRadius} format={(v) => `${v.toFixed(1)} px`} onChange={(v) => live({ detail: { sharpenRadius: v } })} onCommit={() => commit("Sharpen radius", undefined, "sharpenRadius")} />
+                <Slider label="Noise reduction" min={0} max={100} value={current.detail.denoise} onChange={(v) => live({ detail: { denoise: v } })} onCommit={() => commit("Noise reduction", undefined, "denoise")} />
+                <Slider label="Colour noise" min={0} max={100} value={current.detail.colorDenoise} onChange={(v) => live({ detail: { colorDenoise: v } })} onCommit={() => commit("Colour noise", undefined, "colorDenoise")} />
+                <p className="mt-1 text-caption text-text-muted">Detail is previewed at screen resolution and applied at full resolution on export.</p>
+              </PanelSection>
+              <PanelSection title="Effects" defaultOpen={false}>
+                <Slider label="Vignette" min={-100} max={100} value={current.effects.vignette} onChange={(v) => live({ effects: { vignette: v } })} onCommit={() => commit("Vignette", undefined, "vignette")} />
+                <Slider label="Midpoint" min={0} max={100} defaultValue={50} value={current.effects.vignetteMidpoint} onChange={(v) => live({ effects: { vignetteMidpoint: v } })} onCommit={() => commit("Vignette midpoint", undefined, "vignetteMid")} />
+              </PanelSection>
+              {luts.length > 0 && (
+                <PanelSection title="Look (LUT)" defaultOpen={false}>
+                  <Select aria-label="LUT" value={current.lutAssetId ?? ""} onChange={(e) => commit("LUT", {
+                    lutAssetId: e.target.value || null,
+                    grade: e.target.value ? (current.grade ?? { ...(defaultGrade()) }) : null,
+                  })}>
+                    <option value="">None</option>
+                    {luts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </Select>
+                  {current.grade && current.lutAssetId && (
+                    <Slider label="Strength" min={0} max={1} step={0.01} defaultValue={1} value={current.grade.lutStrength} format={(v) => `${Math.round(v * 100)}%`}
+                      onChange={(v) => live({ grade: { ...current.grade!, lutStrength: v } })} onCommit={() => commit("LUT strength", undefined, "lutStrength")} />
+                  )}
+                </PanelSection>
+              )}
+            </>
+          )}
+          <div className="px-3 py-2 text-caption text-text-muted">{history.undoLabel ? `Last: ${history.undoLabel}` : "No edits yet"}</div>
+        </aside>
+      </div>
+
+      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} sourceName={sourceName}
+        render={async () => {
+          const r = await client.full(edit, lutText);
+          if (!r) throw new Error("Render failed");
+          return r;
+        }}
+        onDone={async (blob, name) => {
+          if (onExport) await onExport(blob, name);
+          else {
+            const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+          }
+          toast({ title: "Export complete", description: name, tone: "success" });
+        }} />
+    </div>
+  );
+}
+
+function defaultGrade() {
+  // Imported lazily to keep the LUT path tree-shakeable for hosts without LUTs.
+  return {
+    lift: { r: 0, g: 0, b: 0, y: 0 }, gamma: { r: 0, g: 0, b: 0, y: 0 }, gain: { r: 0, g: 0, b: 0, y: 0 }, offset: { r: 0, g: 0, b: 0, y: 0 },
+    contrast: 0, pivot: 0.435, saturation: 1,
+    curves: { master: [{ x: 0, y: 0 }, { x: 1, y: 1 }], r: [{ x: 0, y: 0 }, { x: 1, y: 1 }], g: [{ x: 0, y: 0 }, { x: 1, y: 1 }], b: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+    hueVsHue: [], hueVsSat: [], hueVsLum: [], lutStrength: 1,
+  };
+}
+
+function ExportDialog({ open, onClose, sourceName, render, onDone }: {
+  open: boolean;
+  onClose: () => void;
+  sourceName: string;
+  render: () => Promise<Rendered>;
+  onDone: (blob: Blob, name: string) => Promise<void>;
+}) {
+  const [format, setFormat] = useState<"image/jpeg" | "image/png" | "image/webp">("image/jpeg");
+  const [quality, setQuality] = useState(92);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ext = format === "image/jpeg" ? "jpg" : format === "image/png" ? "png" : "webp";
+  const name = `${sourceName.replace(/\.[^.]+$/, "")}-edit.${ext}`;
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await render();
+      const blob = await encodeImage({ width: r.width, height: r.height, data: r.data }, format, quality / 100);
+      await onDone(blob, name);
+      onClose();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onClose={() => !busy && onClose()} title="Export image" description="Renders your edit at full resolution."
+      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} onClick={go}>Export</Button></>}>
+      <div className="space-y-3">
+        <Field label="Format">{(p) => (
+          <Select {...p} value={format} onChange={(e) => setFormat(e.target.value as typeof format)}>
+            <option value="image/jpeg">JPEG (sRGB)</option>
+            <option value="image/png">PNG (8-bit, lossless)</option>
+            <option value="image/webp">WebP</option>
+          </Select>
+        )}</Field>
+        {format !== "image/png" && <Slider label="Quality" min={50} max={100} defaultValue={92} value={quality} onChange={setQuality} />}
+        <p className="text-caption text-text-secondary">File name: <span className="font-mono">{name}</span></p>
+        <p className="text-caption text-text-muted">Exports are 8-bit sRGB. 16-bit and print colour-profile export are planned (see the capability matrix).</p>
+        {err && <p className={cn("text-body-sm text-danger")} role="alert">{err}</p>}
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,117 @@
+import { resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
+import { useEffect, useRef } from "react";
+
+export interface PlayableAsset {
+  id: string;
+  name: string;
+  kind: "VIDEO" | "IMAGE" | "AUDIO";
+  /** Browser-playable URL: proxy for video, preview for images, original for audio. */
+  url: string | null;
+  durationSec?: number;
+  hasAudio?: boolean;
+  thumbnailUrl?: string | null;
+}
+
+/**
+ * Canvas preview that composites the timeline at the playhead using the same
+ * frame resolution as the renderer. Media elements are pooled per asset.
+ * Limitation: reversed clips preview as stills while playing (export is exact).
+ */
+export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: Timeline; frame: number; playing: boolean; assets: PlayableAsset[] }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const pool = useRef(new Map<string, HTMLVideoElement | HTMLImageElement>());
+  const assetMap = useRef(new Map<string, PlayableAsset>());
+  assetMap.current = new Map(assets.map((a) => [a.id, a]));
+
+  const element = (assetId: string) => {
+    let el = pool.current.get(assetId);
+    const a = assetMap.current.get(assetId);
+    if (!el && a?.url) {
+      if (a.kind === "IMAGE") {
+        el = new Image();
+        el.crossOrigin = "anonymous";
+        el.src = a.url;
+      } else {
+        const v = document.createElement("video");
+        v.crossOrigin = "anonymous";
+        v.preload = "auto";
+        v.playsInline = true;
+        v.src = a.url;
+        el = v;
+      }
+      pool.current.set(assetId, el);
+    }
+    return el;
+  };
+
+  useEffect(() => () => {
+    for (const el of pool.current.values()) if (el instanceof HTMLVideoElement) { el.pause(); el.removeAttribute("src"); el.load(); }
+    pool.current.clear();
+  }, []);
+
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const ctx = c.getContext("2d")!;
+    const layers = resolveVideoFrame(timeline, frame);
+    const audio = resolveAudioFrame(timeline, frame);
+    const active = new Set<HTMLVideoElement>();
+
+    // sync media elements
+    const sync = (assetId: string, t: number, speed: number, gain: number | null) => {
+      const el = element(assetId);
+      if (!(el instanceof HTMLVideoElement)) return el;
+      active.add(el);
+      el.muted = gain === null;
+      if (gain !== null) el.volume = Math.max(0, Math.min(1, gain));
+      el.playbackRate = Math.max(0.25, Math.min(4, speed));
+      const drift = Math.abs(el.currentTime - t);
+      if (playing) {
+        if (drift > 0.25) el.currentTime = t;
+        if (el.paused) void el.play().catch(() => undefined);
+      } else {
+        if (!el.paused) el.pause();
+        if (drift > 1 / 60) el.currentTime = t;
+      }
+      return el;
+    };
+    const audioGain = new Map(audio.map((a) => [a.clip.assetId, a.gain]));
+    for (const a of audio) if (a.clip.assetId && !layers.some((l) => l.clip.assetId === a.clip.assetId)) sync(a.clip.assetId, a.sourceTime, a.clip.speed, a.gain);
+
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, c.width, c.height);
+    const k = c.width / timeline.width;
+    for (const l of layers) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, l.opacity));
+      ctx.translate(c.width / 2 + l.x * k, c.height / 2 + l.y * k);
+      ctx.rotate((l.rotation * Math.PI) / 180);
+      if (l.clip.kind === "color") {
+        ctx.fillStyle = l.clip.color ?? "#000";
+        ctx.fillRect(-c.width / 2, -c.height / 2, c.width, c.height);
+      } else if (l.clip.kind === "title" && l.clip.title) {
+        const t = l.clip.title;
+        ctx.fillStyle = t.color;
+        ctx.font = `600 ${t.fontSize * k * l.scale}px ${t.fontFamily}, Inter, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(t.text, (t.x - 0.5) * c.width, (t.y - 0.5) * c.height);
+      } else if (l.clip.assetId) {
+        const el = sync(l.clip.assetId, l.sourceTime, l.clip.reverse ? 1 : l.clip.speed, l.clip.muted ? null : audioGain.get(l.clip.assetId) ?? null);
+        const w = el instanceof HTMLVideoElement ? el.videoWidth : el?.naturalWidth ?? 0;
+        const h = el instanceof HTMLVideoElement ? el.videoHeight : el?.naturalHeight ?? 0;
+        if (el && w && h) {
+          const fit = Math.min(c.width / w, c.height / h) * l.scale;
+          ctx.drawImage(el, (-w * fit) / 2, (-h * fit) / 2, w * fit, h * fit);
+        }
+      }
+      ctx.restore();
+    }
+    for (const el of pool.current.values()) if (el instanceof HTMLVideoElement && !active.has(el) && !el.paused) el.pause();
+  });
+
+  return (
+    <canvas ref={canvas} width={960} height={Math.round((960 * timeline.height) / timeline.width)}
+      className="block max-h-full max-w-full bg-black shadow-md" style={{ aspectRatio: `${timeline.width} / ${timeline.height}` }} aria-label="Timeline preview" />
+  );
+}

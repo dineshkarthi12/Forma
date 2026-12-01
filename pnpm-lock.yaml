@@ -194,6 +194,58 @@ importers:
 
   packages/editor-core: {}
 
+  packages/editor-ui:
+    dependencies:
+      '@forma/color-engine':
+        specifier: workspace:*
+        version: link:../color-engine
+      '@forma/design-system':
+        specifier: workspace:*
+        version: link:../design-system
+      '@forma/editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
+      '@forma/image-engine':
+        specifier: workspace:*
+        version: link:../image-engine
+      '@forma/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@forma/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@forma/video-engine':
+        specifier: workspace:*
+        version: link:../video-engine
+    devDependencies:
+      '@testing-library/jest-dom':
+        specifier: 6.10.0
+        version: 6.10.0(@testing-library/dom@10.4.2)
+      '@testing-library/react':
+        specifier: 16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.0.6(@types/react@19.0.14))(@types/react@19.0.14)(react-dom@19.0.9(react@19.0.9))(react@19.0.9)
+      '@testing-library/user-event':
+        specifier: 14.6.13
+        version: 14.6.13(@testing-library/dom@10.4.2)
+      '@types/react':
+        specifier: 19.0.14
+        version: 19.0.14
+      '@types/react-dom':
+        specifier: 19.0.6
+        version: 19.0.6(@types/react@19.0.14)
+      jsdom:
+        specifier: 26.1.0
+        version: 26.1.0
+      lucide-react:
+        specifier: 0.577.0
+        version: 0.577.0(react@19.0.9)
+      react:
+        specifier: 19.0.9
+        version: 19.0.9
+      react-dom:
+        specifier: 19.0.9
+        version: 19.0.9(react@19.0.9)
+
   packages/image-engine:
     dependencies:
       '@forma/color-engine':
