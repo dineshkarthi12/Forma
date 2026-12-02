@@ -42,6 +42,7 @@ export class ExportsController {
     });
     await this.queues.enqueueRender({ exportJobId: job.id });
     await this.activity.log(project.workspaceId, user.id, "export.queued", "export", job.id, { preset: input.preset });
+    this.activity.emit({ type: "export.updated", workspaceId: project.workspaceId, exportJobId: job.id, projectId: pid, status: job.status, progress: 0 });
     return exportDto(job, this.sign());
   }
 
@@ -69,6 +70,7 @@ export class ExportsController {
     if (j.status !== "QUEUED" && j.status !== "RUNNING") throw new ApiError("CONFLICT", "This export has already finished");
     const updated = await this.prisma.exportJob.update({ where: { id }, data: { status: "CANCELLED", finishedAt: new Date() } });
     await this.queues.cancelRender(id);
+    this.activity.emit({ type: "export.updated", workspaceId: j.workspaceId, exportJobId: id, projectId: j.projectId, status: "CANCELLED", progress: j.progress });
     return exportDto(updated, this.sign());
   }
 }

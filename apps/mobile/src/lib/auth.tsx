@@ -1,6 +1,7 @@
 import type { UserDto, WorkspaceDto } from "@forma/shared";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, loadToken, setSignedOutHandler, setToken } from "./api";
+import { realtime } from "./realtime";
 
 interface AuthState {
   ready: boolean;
@@ -40,6 +41,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
   }, [refresh, clear]);
+  // Live updates while signed in (reconnects automatically when the network returns).
+  useEffect(() => {
+    if (!user || !workspace) return;
+    realtime.start();
+    realtime.subscribe(workspace.id);
+    return () => realtime.stop();
+  }, [user, workspace]);
   const value: AuthState = {
     ready, user, workspace, refresh,
     signIn: async (email, password) => {

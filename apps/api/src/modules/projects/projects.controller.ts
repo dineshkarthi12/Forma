@@ -163,6 +163,7 @@ export class ProjectsController {
       throw new ApiError("VERSION_CONFLICT", `The project changed since version ${input.baseVersion}`, { head: versionDto(head, true) });
     }
     await this.activity.log(project.workspaceId, user.id, "project.saved", "project", pid, { version: created.number, client: input.client });
+    this.activity.emit({ type: "project.saved", workspaceId: project.workspaceId, projectId: pid, version: created.number, client: input.client, authorId: user.id });
     return versionDto(created);
   }
 }

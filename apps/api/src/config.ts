@@ -15,6 +15,8 @@ const schema = z.object({
   SIGNED_URL_TTL_SEC: z.coerce.number().int().min(30).max(86400).default(3600),
   /** Disable BullMQ (tests that do not need queues). */
   QUEUES_ENABLED: z.enum(["true", "false"]).default("true"),
+  /** Public WebSocket URL clients connect to with a ticket. */
+  REALTIME_PUBLIC_URL: z.string().default("ws://localhost:4000/realtime"),
 });
 
 export type AppConfig = z.infer<typeof schema>;

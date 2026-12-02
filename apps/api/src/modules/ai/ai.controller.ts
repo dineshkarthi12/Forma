@@ -99,6 +99,7 @@ export class AiController {
     });
     await this.queues.enqueueAi({ aiJobId: job.id });
     await this.activity.log(wid, user.id, "ai.queued", "ai", job.id, { operation: input.operation, provider: providerId, demo });
+    this.activity.emit({ type: "ai.updated", workspaceId: wid, jobId: job.id, status: job.status, progress: 0 });
     return aiJobDto(job, this.sign());
   }
 

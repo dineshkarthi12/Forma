@@ -44,6 +44,7 @@ export class CollaborationController {
       type: "comment", title: `${user.name} commented on ${project.name}`, body: input.body.slice(0, 140), link: `/app/projects/${pid}`,
     });
     await this.activity.log(project.workspaceId, user.id, "comment.created", "comment", c.id);
+    this.activity.emit({ type: "comment.created", workspaceId: project.workspaceId, projectId: pid, commentId: c.id, authorName: user.name });
     return commentDto(c);
   }
 

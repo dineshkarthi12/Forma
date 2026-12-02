@@ -1,4 +1,5 @@
 import { getPrisma, type PrismaClient } from "@forma/database";
+import { REALTIME_CHANNEL, type RealtimeEvent } from "@forma/shared";
 import { storageFromEnv, type StorageAdapter } from "@forma/storage";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -13,6 +14,15 @@ export interface WorkerContext {
   ffprobe: string;
   /** Enqueue follow-up media processing (e.g. for AI results). */
   enqueueMedia?: (assetId: string) => Promise<void>;
+  /** Push a realtime event to connected clients (via Redis pub/sub). */
+  publish?: (event: RealtimeEvent) => Promise<void>;
+}
+
+/** Realtime publisher over a Redis connection (any object with `publish`). */
+export function redisPublisher(redis: { publish(channel: string, message: string): Promise<unknown> }) {
+  return async (event: RealtimeEvent) => {
+    await redis.publish(REALTIME_CHANNEL, JSON.stringify(event)).catch(() => undefined);
+  };
 }
 
 export function contextFromEnv(): WorkerContext {

@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { uploadPicked } from "@/lib/upload";
 import { c, t } from "@/lib/theme";
 import { useLoad } from "@/lib/useLoad";
+import { useRealtimeEvent } from "@/lib/realtime";
 
 interface Progress { name: string; fraction: number; error?: string; done?: boolean }
 
@@ -17,6 +18,8 @@ export default function ProjectScreen() {
   const wid = project.data?.workspaceId;
   const media = useLoad(() => (wid ? api.media(wid, { projectId: id, limit: 100 }) : Promise.resolve(null)), [wid, id]);
   const [uploads, setUploads] = useState<Progress[]>([]);
+  // Thumbnails appear as soon as the server finishes processing.
+  useRealtimeEvent("media.updated", (e) => { if (e.projectId === id) void media.reload(); });
   const [permission, setPermission] = useState<string | null>(null);
 
   const pick = async (camera: boolean) => {

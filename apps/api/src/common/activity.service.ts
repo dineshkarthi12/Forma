@@ -1,10 +1,21 @@
 import { Inject, Injectable } from "@nestjs/common";
+import type { RealtimeEvent } from "@forma/shared";
+import { RealtimeService } from "../realtime/realtime.service";
 import { PrismaService } from "./prisma.service";
 
 /** Audit trail + in-app notifications. Failures here never break the main action. */
 @Injectable()
 export class ActivityService {
-  constructor(@Inject(PrismaService) private prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private prisma: PrismaService, @Inject(RealtimeService) private realtime: RealtimeService) {}
+
+  /** Pushes a realtime event to connected clients (never throws). */
+  emit(event: RealtimeEvent) {
+    void this.realtime.publish(event);
+  }
+
+  revokeRealtime(userId: string, workspaceId: string) {
+    this.realtime.revokeWorkspace(userId, workspaceId);
+  }
 
   async log(workspaceId: string, actorId: string, action: string, targetType: string, targetId?: string, meta?: object) {
     await this.prisma.activityLog
@@ -15,6 +26,7 @@ export class ActivityService {
   async notify(userIds: string[], n: { type: string; title: string; body?: string; link?: string }) {
     if (!userIds.length) return;
     await this.prisma.notification.createMany({ data: userIds.map((userId) => ({ userId, ...n })) }).catch(() => undefined);
+    for (const userId of userIds) this.emit({ type: "notification", userId, title: n.title });
   }
 
   /** Notify every workspace member except the actor. */

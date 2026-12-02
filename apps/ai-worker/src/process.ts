@@ -95,12 +95,15 @@ export async function processAi(ctx: WorkerContext, registry: AiRegistry, jobId:
       await ctx.enqueueMedia?.(asset.id);
     }
     await ctx.prisma.notification.create({ data: { userId: job.userId, type: "ai", title: `AI ${job.operation} finished${job.demo ? " (demo)" : ""}`, link: "/app/ai" } });
+    await ctx.publish?.({ type: "ai.updated", workspaceId: job.workspaceId, jobId, status: "SUCCEEDED", progress: 1 });
+    await ctx.publish?.({ type: "notification", userId: job.userId, title: `AI ${job.operation} finished${job.demo ? " (demo)" : ""}` });
   } catch (e) {
     const retryable = e instanceof AiProviderError && e.retryable;
     await ctx.prisma.aIJob.update({
       where: { id: jobId },
       data: retryable ? { status: "QUEUED", error: (e as Error).message.slice(0, 500) } : { status: "FAILED", error: (e as Error).message.slice(0, 500), finishedAt: new Date() },
     });
+    await ctx.publish?.({ type: "ai.updated", workspaceId: job.workspaceId, jobId, status: retryable ? "QUEUED" : "FAILED", progress: 0 });
     if (retryable) throw e; // BullMQ retries with backoff
   }
 }

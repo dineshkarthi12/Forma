@@ -120,10 +120,12 @@ export async function processMedia(ctx: WorkerContext, assetId: string): Promise
         ctx.prisma.mediaAsset.update({ where: { id: assetId }, data: { ...keys, status: "READY", error: null } }),
       ]);
       await addUsage(ctx.prisma, workspaceId, derivedBytes);
+      await ctx.publish?.({ type: "media.updated", workspaceId, assetId, status: "READY", projectId: asset.projectId });
     });
   } catch (e) {
     const msg = /heif|heic/i.test(String(e)) ? "HEIC/HEIF decoding is not available on this server" : (e as Error).message.slice(0, 500);
     await ctx.prisma.mediaAsset.update({ where: { id: assetId }, data: { status: "FAILED", error: msg } });
+    await ctx.publish?.({ type: "media.updated", workspaceId, assetId, status: "FAILED", projectId: asset.projectId });
     throw e;
   }
 }

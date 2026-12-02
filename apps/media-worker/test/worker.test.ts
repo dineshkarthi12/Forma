@@ -18,7 +18,8 @@ const sharp = (await import("sharp")).default;
 
 const prisma = getPrisma();
 const storage = new FileSystemStorage({ root, publicBaseUrl: "http://x/files", signingSecret: process.env.FILE_SIGNING_SECRET! });
-const ctx = { prisma, storage, ffmpeg: "ffmpeg", ffprobe: "ffprobe" };
+const published: Array<{ type: string; status?: string; progress?: number }> = [];
+const ctx = { prisma, storage, ffmpeg: "ffmpeg", ffprobe: "ffprobe", publish: async (e: { type: string }) => void published.push(e) };
 let workspaceId = "";
 let userId = "";
 
@@ -115,6 +116,10 @@ describe("cloud render", () => {
     expect(info.video).toMatchObject({ codec: "h264", width: 1280, height: 720 });
     expect(info.durationSec).toBeCloseTo(3, 1);
     expect(info.audio?.codec).toBe("aac");
+    const exportEvents = published.filter((e) => e.type === "export.updated");
+    expect(exportEvents[0]).toMatchObject({ status: "RUNNING", progress: 0 });
+    expect(exportEvents.at(-1)).toMatchObject({ status: "SUCCEEDED", progress: 1 });
+    expect(published.some((e) => e.type === "media.updated" && e.status === "READY")).toBe(true);
     const note = await prisma.notification.findFirst({ where: { userId, type: "export" } });
     expect(note?.title).toBe("Export ready: Cut.mp4");
   });

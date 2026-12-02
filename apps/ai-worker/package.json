@@ -18,6 +18,7 @@
     "@forma/storage": "workspace:*",
     "@forma/video-engine": "workspace:*",
     "bullmq": "5.81.6",
-    "sharp": "0.34.5"
+    "sharp": "0.34.5",
+    "ioredis": "5.11.1"
   }
 }

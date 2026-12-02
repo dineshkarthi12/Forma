@@ -73,7 +73,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Folders, collections, tags, ratings, flags, favourites | ✅ | api media test |
 | Storage: filesystem | ✅ | storage tests |
 | Storage: S3-compatible | 🟡 | Implemented with AWS SDK; not exercised against S3/MinIO here |
-| Real-time updates (WebSockets) | ⬜ | Clients poll job status today |
+| Real-time updates (WebSockets) | ✅ W/M · ⬜ D | Single-use tickets, origin check, membership-checked subscriptions, Redis pub/sub across API instances and workers; API realtime tests; web E2E (comment from another session appears live); mobile bundled. Missed events are not replayed — clients refetch, and slow polling remains as fallback. Desktop is local-first (no cloud session yet) |
 | Email delivery (invites) | ⬜ | Invite link shown to inviter |
 | Payments | ⬜ | Plans exist; checkout returns PROVIDER_UNAVAILABLE |
 | Malware scanning | ⬜ | Hook point in upload completion |

@@ -5,6 +5,7 @@ import { useCallback, useState } from "react";
 import { PageTitle } from "@/components/app/AppShell";
 import { api, errorMessage } from "@/lib/api";
 import { useAsync, usePoll } from "@/lib/hooks";
+import { useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
 
 const OPS: Array<{ id: AiOperation; label: string; needsImage: boolean; needsPrompt: boolean }> = [
@@ -29,7 +30,8 @@ export default function AiStudio() {
   const [assetId, setAssetId] = useState("");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
-  usePoll(useCallback(() => void jobs.reload(), [jobs.reload]), !!jobs.data?.items.some((j) => j.status === "QUEUED" || j.status === "RUNNING"), 2000);
+  usePoll(useCallback(() => void jobs.reload(), [jobs.reload]), !!jobs.data?.items.some((j) => j.status === "QUEUED" || j.status === "RUNNING"), 10_000);
+  useRealtimeEvent("ai.updated", () => { void jobs.reload(); void usage.reload(); });
   const def = OPS.find((o) => o.id === op)!;
   const real = providers.data?.filter((p) => !p.demo && p.operations.includes(op)) ?? [];
   const realAvailable = real.some((p) => p.available);

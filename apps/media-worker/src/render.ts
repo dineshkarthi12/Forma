@@ -15,6 +15,9 @@ export async function processRender(ctx: WorkerContext, exportJobId: string): Pr
   const job = await ctx.prisma.exportJob.findUnique({ where: { id: exportJobId } });
   if (!job || job.status === "CANCELLED" || job.status === "SUCCEEDED") return;
   await ctx.prisma.exportJob.update({ where: { id: job.id }, data: { status: "RUNNING", progress: 0, error: null } });
+  const emit = (status: string, progress: number) =>
+    ctx.publish?.({ type: "export.updated", workspaceId: job.workspaceId, exportJobId: job.id, projectId: job.projectId, status, progress });
+  await emit("RUNNING", 0);
   const abort = new AbortController();
   const poll = setInterval(async () => {
     const j = await ctx.prisma.exportJob.findUnique({ where: { id: job.id }, select: { status: true } }).catch(() => null);
@@ -54,6 +57,7 @@ export async function processRender(ctx: WorkerContext, exportJobId: string): Pr
           if (p - last >= 0.02 || p === 1) {
             last = p;
             void ctx.prisma.exportJob.update({ where: { id: job.id }, data: { progress: Math.min(0.99, p) } }).catch(() => undefined);
+            void emit("RUNNING", Math.min(0.99, p));
           }
         },
       });
@@ -72,6 +76,8 @@ export async function processRender(ctx: WorkerContext, exportJobId: string): Pr
       await ctx.prisma.notification.create({
         data: { userId: job.userId, type: "export", title: `Export ready: ${job.fileName}`, link: `/app/projects/${job.projectId}` },
       });
+      await emit("SUCCEEDED", 1);
+      await ctx.publish?.({ type: "notification", userId: job.userId, title: `Export ready: ${job.fileName}` });
     });
   } catch (e) {
     const cancelled = abort.signal.aborted;
@@ -82,7 +88,9 @@ export async function processRender(ctx: WorkerContext, exportJobId: string): Pr
         ? { status: "CANCELLED", finishedAt: new Date() }
         : { status: "FAILED", error: `${(e as Error).message}${stderr ? ` — ${stderr}` : ""}`.slice(0, 1000), finishedAt: new Date() },
     });
+    await emit(cancelled ? "CANCELLED" : "FAILED", 0);
     if (!cancelled) {
+      await ctx.publish?.({ type: "notification", userId: job.userId, title: `Export failed: ${job.fileName}` });
       await ctx.prisma.notification.create({ data: { userId: job.userId, type: "export", title: `Export failed: ${job.fileName}`, body: (e as Error).message.slice(0, 200) } });
       throw e;
     }

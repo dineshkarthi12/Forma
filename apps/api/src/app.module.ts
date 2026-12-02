@@ -9,6 +9,8 @@ import { PrismaService } from "./common/prisma.service";
 import { storageProvider } from "./common/storage.provider";
 import { CONFIG, loadConfig } from "./config";
 import { QueueService } from "./jobs/queue.service";
+import { RealtimeController } from "./realtime/realtime.controller";
+import { RealtimeService } from "./realtime/realtime.service";
 import { AiController } from "./modules/ai/ai.controller";
 import { AuthController } from "./modules/auth/auth.controller";
 import { BillingController } from "./modules/billing/billing.controller";
@@ -27,7 +29,7 @@ import { WorkspacesService } from "./modules/workspaces/workspaces.service";
   imports: [ThrottlerModule.forRoot([{ name: "default", ttl: 60_000, limit: Number(process.env.RATE_LIMIT_PER_MIN ?? 600) }])],
   controllers: [
     HealthController, AuthController, WorkspacesController, InvitesController, ProjectsController, MediaController,
-    UploadsController, FilesController, ExportsController, AiController, CollaborationController, NotificationsController, BillingController,
+    UploadsController, FilesController, ExportsController, AiController, CollaborationController, NotificationsController, BillingController, RealtimeController,
   ],
   providers: [
     { provide: CONFIG, useFactory: () => loadConfig() },
@@ -36,6 +38,7 @@ import { WorkspacesService } from "./modules/workspaces/workspaces.service";
     ActivityService,
     WorkspacesService,
     QueueService,
+    RealtimeService,
     storageProvider,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: SessionGuard },

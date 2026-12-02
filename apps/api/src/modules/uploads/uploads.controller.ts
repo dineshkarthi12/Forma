@@ -149,6 +149,7 @@ export class UploadsController {
     await this.workspaces.addUsage(s.workspaceId, info.size);
     if (kind !== "LUT") await this.queues.enqueueMedia({ assetId: asset.id });
     await this.activity.log(s.workspaceId, user.id, "media.uploaded", "media", asset.id, { name: asset.name, kind });
+    this.activity.emit({ type: "media.updated", workspaceId: s.workspaceId, assetId: asset.id, status: asset.status, projectId: asset.projectId });
     return assetDto(asset, makeSigner(this.storage, this.config.SIGNED_URL_TTL_SEC));
   }
 

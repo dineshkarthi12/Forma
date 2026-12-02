@@ -19,6 +19,7 @@ Request/response types: `packages/shared/src/schemas.ts`; typed client: `@forma/
 | AI | `GET /ai/providers` · `GET /workspaces/:wid/ai/usage` · `GET/POST /workspaces/:wid/ai/jobs` · `GET /ai/jobs/:id` · `POST /ai/jobs/:id/decision` · `POST /ai/jobs/:id/retry` |
 | Collaboration | `GET/POST /projects/:pid/comments` · `PATCH/DELETE /comments/:id` · `GET/POST /projects/:pid/approvals` · `POST /projects/:pid/review-links` · `DELETE /review-links/:id` · `GET /review/:token` (public) |
 | Notifications | `GET /notifications` · `POST /notifications/:id/read` · `POST /notifications/read-all` |
+| Realtime | `POST /realtime/ticket` → `{ ticket, url }`; then WebSocket `url?ticket=…` (single use, 60 s). Client messages: `subscribe`/`unsubscribe {workspaceId}`, `ping`. Server: `ready`, `subscribed`, `event {event}`. Events: `media.updated`, `export.updated`, `ai.updated`, `comment.created`, `project.saved`, `notification` (types in `packages/shared/src/realtime.ts`) |
 | Billing | `GET /billing/plans` · `GET /workspaces/:wid/subscription` · `POST /workspaces/:wid/checkout` (503 until payments are configured) |
 
 Rate limits: 600 req/min/IP globally; 10/min on sign-in and sign-up.

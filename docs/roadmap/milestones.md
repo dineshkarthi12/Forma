@@ -16,7 +16,7 @@ capability: [capability-matrix.md](capability-matrix.md).
 | 8 | Advanced media engine | ⬜ | GPU, RAW (LibRaw), 16-bit, proxies on desktop |
 | 9 | Colour & motion | 🟡 | Colour ✅ (workspace, scopes, shot match, clip grades in preview + render). Motion: keyframes done; graph editor, shapes, masks, tracking pending |
 | 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
-| 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge done; WebSockets, email pending |
+| 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge, realtime WebSockets done; invite email delivery and presence pending |
 | 12 | Mobile creative workflows | ⬜ | |
 | 13 | Release readiness | 🟡 | CI workflow, Docker Compose added; signing, store builds, monitoring pending |
 

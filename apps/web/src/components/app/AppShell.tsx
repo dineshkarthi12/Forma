@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { useRealtimeEvent, useRealtimeStatus } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
+import { useToast } from "@forma/ui";
 
 const NAV = [
   { href: "/app", label: "Home", icon: Home, exact: true },
@@ -24,6 +26,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState(0);
   const [mobileNav, setMobileNav] = useState(false);
   const editor = /\/(photo|video|color)$/.test(path);
+  const toast = useToast();
+  const live = useRealtimeStatus();
+  useRealtimeEvent("notification", (e) => {
+    setUnread((n) => n + 1);
+    toast({ title: e.title });
+  });
   useEffect(() => {
     api.notifications().then((n) => setUnread(n.unread), () => undefined);
   }, [path]);
@@ -51,6 +59,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Select>
         <Badge tone="brand" className="hidden sm:inline-flex">{workspace.plan.toLowerCase()}</Badge>
         <div className="flex-1" />
+        <span className="hidden items-center gap-1.5 text-caption text-text-secondary sm:flex" title={live === "open" ? "Live updates connected" : "Reconnecting…"} aria-live="polite">
+          <span className={cn("h-2 w-2 rounded-full", live === "open" ? "bg-success" : "bg-warning")} aria-hidden="true" />
+          {live === "open" ? "Live" : "Offline"}
+        </span>
         <Link href="/app/notifications" className="relative rounded-sm p-2 text-text-secondary hover:bg-surface2" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
           <Bell size={18} />
           {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-danger" />}

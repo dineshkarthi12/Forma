@@ -2,6 +2,7 @@
 import type { UserDto, WorkspaceDto } from "@forma/shared";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { realtime } from "./realtime";
 
 interface Session {
   user: UserDto;
@@ -31,6 +32,18 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
     refresh().catch(() => undefined); // 401 redirects via the api client
   }, [refresh]);
   const workspace = state?.workspaces.find((w) => w.id === wid);
+  // Realtime: one socket per signed-in tab, subscribed to the current workspace.
+  const signedIn = !!state;
+  useEffect(() => {
+    if (!signedIn) return;
+    realtime.start();
+    return () => realtime.stop();
+  }, [signedIn]);
+  useEffect(() => {
+    if (!wid) return;
+    realtime.subscribe(wid);
+    return () => realtime.unsubscribe(wid);
+  }, [wid]);
   if (!state || !workspace) return <>{fallback}</>;
   return (
     <Ctx.Provider value={{

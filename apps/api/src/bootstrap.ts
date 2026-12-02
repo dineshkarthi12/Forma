@@ -6,6 +6,7 @@ import express from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { loadConfig } from "./config";
+import { RealtimeService } from "./realtime/realtime.service";
 
 /** Builds the configured Nest application (used by main.ts and the e2e tests). */
 export async function createApp(): Promise<NestExpressApplication> {
@@ -28,5 +29,6 @@ export async function createApp(): Promise<NestExpressApplication> {
   app.use(/^\/uploads\/[^/]+\/parts\/\d+$/, express.raw({ type: "application/octet-stream", limit: "70mb" }));
   app.use(express.json({ limit: "6mb" }));
   app.enableShutdownHooks();
+  app.get(RealtimeService).attach(app.getHttpServer());
   return app;
 }

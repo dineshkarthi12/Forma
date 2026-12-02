@@ -9,7 +9,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' blob: data: ${API}`,
   `media-src 'self' blob: ${API}`,
-  `connect-src 'self' ${API}${isDev ? " ws:" : ""}`,
+  `connect-src 'self' ${API} ${API.replace(/^http/, "ws")}${isDev ? " ws:" : ""}`,
   "worker-src 'self' blob:",
   "font-src 'self' data:",
   "frame-ancestors 'none'",

@@ -8,6 +8,7 @@ import { PageTitle } from "@/components/app/AppShell";
 import { AssetTile, UploadDropzone } from "@/components/app/media";
 import { api, errorMessage } from "@/lib/api";
 import { useAsync, usePoll } from "@/lib/hooks";
+import { useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
 
 export default function MediaLibrary() {
@@ -17,7 +18,8 @@ export default function MediaLibrary() {
   const [kind, setKind] = useState("");
   const [sel, setSel] = useState<MediaAssetDto | null>(null);
   const list = useAsync(() => api.media(workspace.id, { q, kind, limit: 100 }), [workspace.id, q, kind]);
-  usePoll(useCallback(() => void list.reload(), [list.reload]), !!list.data?.items.some((a) => a.status === "PROCESSING"), 2500);
+  usePoll(useCallback(() => void list.reload(), [list.reload]), !!list.data?.items.some((a) => a.status === "PROCESSING"), 10_000);
+  useRealtimeEvent("media.updated", () => void list.reload());
   const patch = async (input: Parameters<typeof api.updateAsset>[1]) => {
     if (!sel) return;
     try { const a = await api.updateAsset(sel.id, input); setSel(a); void list.reload(); } catch (e) { toast({ title: errorMessage(e), tone: "danger" }); }

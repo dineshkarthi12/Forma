@@ -9,6 +9,7 @@ import { AssetTile, UploadDropzone } from "@/components/app/media";
 import { STATUS_TONE, statusLabel } from "@/components/app/projects";
 import { api, errorMessage } from "@/lib/api";
 import { useAsync, usePoll } from "@/lib/hooks";
+import { useRealtimeEvent } from "@/lib/realtime";
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -20,7 +21,9 @@ export default function ProjectPage() {
   // Only fetch media once the project (and therefore its workspace) is known.
   const media = useAsync(() => (wid ? api.media(wid, { projectId: id, limit: 100 }) : Promise.resolve(null)), [wid, id]);
   const processing = !!media.data?.items.some((a) => a.status === "PROCESSING");
-  usePoll(useCallback(() => void media.reload(), [media.reload]), processing, 2500);
+  usePoll(useCallback(() => void media.reload(), [media.reload]), processing, 10_000); // fallback; events drive updates
+  useRealtimeEvent("media.updated", (e) => { if (e.projectId === id) void media.reload(); });
+  useRealtimeEvent("project.saved", (e) => { if (e.projectId === id) void project.reload(); });
   if (project.error) return <div className="p-8"><ErrorState message={project.error} onRetry={project.reload} /></div>;
   if (!project.data) return <div className="p-8"><Skeleton className="h-40" /></div>;
   const p = project.data;
@@ -69,6 +72,7 @@ export default function ProjectPage() {
 function ReviewTab({ projectId }: { projectId: string }) {
   const toast = useToast();
   const comments = useAsync(() => api.comments(projectId), [projectId]);
+  useRealtimeEvent("comment.created", (e) => { if (e.projectId === projectId) void comments.reload(); });
   const approvals = useAsync(() => api.approvals(projectId), [projectId]);
   const [body, setBody] = useState("");
   const [link, setLink] = useState<string | null>(null);
@@ -138,7 +142,13 @@ function ExportsTab({ projectId }: { projectId: string }) {
   const toast = useToast();
   const jobs = useAsync(() => api.exports(projectId), [projectId]);
   const active = !!jobs.data?.some((j) => j.status === "QUEUED" || j.status === "RUNNING");
-  usePoll(useCallback(() => void jobs.reload(), [jobs.reload]), active, 2000);
+  usePoll(useCallback(() => void jobs.reload(), [jobs.reload]), active, 10_000); // fallback
+  useRealtimeEvent("export.updated", (e) => {
+    if (e.projectId !== projectId) return;
+    // Progress events update in place; status changes refetch (for the signed download URL).
+    if (e.status === "RUNNING" && jobs.data?.some((j) => j.id === e.exportJobId)) jobs.setData((list) => list?.map((j) => (j.id === e.exportJobId ? { ...j, status: "RUNNING", progress: e.progress } : j)) ?? null);
+    else void jobs.reload();
+  });
   return (
     <div className="space-y-3">
       <Notice tone="info">Video exports render in the cloud from the project's latest saved timeline. Photos export from the photo editor.</Notice>

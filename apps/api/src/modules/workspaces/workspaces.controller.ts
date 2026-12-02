@@ -111,6 +111,7 @@ export class WorkspacesController {
     }
     if (target.role === "OWNER") await this.assertAnotherOwner(wid, uid);
     await this.prisma.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: wid, userId: uid } } });
+    this.activity.revokeRealtime(uid, wid);
     await this.activity.log(wid, user.id, "member.removed", "user", uid);
   }
 
