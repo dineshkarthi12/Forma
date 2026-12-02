@@ -32,7 +32,8 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (x:
   };
 }
 
-const PRESETS: Record<string, [number, number, number, number]> = {
+/** Control points of the named easings (CSS cubic-bezier). */
+export const EASING_PRESETS: Record<"easeIn" | "easeOut" | "easeInOut", [number, number, number, number]> = {
   easeIn: [0.42, 0, 1, 1],
   easeOut: [0, 0, 0.58, 1],
   easeInOut: [0.42, 0, 0.58, 1],
@@ -41,7 +42,7 @@ const PRESETS: Record<string, [number, number, number, number]> = {
 export function easingFn(e: Easing): (t: number) => number {
   if (e.type === "linear") return (t) => t;
   if (e.type === "hold") return () => 0;
-  const p = e.type === "bezier" ? e.bezier ?? [0.25, 0.1, 0.25, 1] : PRESETS[e.type]!;
+  const p = e.type === "bezier" ? e.bezier ?? [0.25, 0.1, 0.25, 1] : EASING_PRESETS[e.type as keyof typeof EASING_PRESETS];
   return cubicBezier(p[0], p[1], p[2], p[3]);
 }
 

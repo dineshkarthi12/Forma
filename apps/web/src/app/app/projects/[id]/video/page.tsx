@@ -37,7 +37,11 @@ export default function VideoPage() {
   }, [assets]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doc = project.doc;
-  const timeline = useMemo(() => doc?.timeline ?? createTimeline(), [doc?.timeline === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Recompute only when the document finishes loading or gains its first timeline:
+  // later edits flow from the editor itself (re-seeding would reset its history).
+  const loaded = !!doc;
+  const hasTimeline = !!doc?.timeline;
+  const timeline = useMemo(() => doc?.timeline ?? createTimeline(), [loaded, hasTimeline]); // eslint-disable-line react-hooks/exhaustive-deps
   const onChange = useCallback((tl: Timeline) => {
     if (!doc || doc.timeline === tl) return;
     project.update({ ...(doc as ProjectDocument), timeline: tl });

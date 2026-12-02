@@ -38,7 +38,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Multitrack timeline, linked A/V | ✅ | ✅ | ⬜ | video-engine `moves linked A/V` |
 | Overwrite/insert, trim, ripple, roll, slip, slide, split, snapping, markers | ✅ | ✅ | ⬜ | video-engine ops tests (25) |
 | Speed, reverse, fades, cross-dissolves, titles | ✅ | ✅ | ⬜ | render integration tests |
-| Transform keyframes with bezier easing | ✅ | ✅ | ⬜ | keyframes tests; render: x/y/rotation exact; scale/opacity keyframes render at first value with a visible warning |
+| Transform keyframes with bezier easing | ✅ | ✅ | ⬜ | keyframes + graph tests; **all five properties render per frame**: x/y in overlay, rotation on the clip's own clock, scale (per-frame scale padded to a constant box), opacity (per-frame alpha). Render test measures width and brightness at several frames against `evaluateProperty` (±4 px, ±10/255) and rotation on a clip starting mid-timeline |
 | Preview playback | 🟡 | 🟡 | ⬜ | Canvas compositor over proxies; reversed clips preview as stills while playing |
 | Render H.264 720p/1080p/2160p, ProRes 422, WAV | ✅ cloud | ✅ local | ⬜ | render tests validate with ffprobe + pixel/audio sampling; web E2E cloud render |
 | Render cancellation | ✅ | ✅ | — | worker `skips jobs cancelled`; API cancel |
@@ -55,7 +55,8 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Waveform, RGB parade, vectorscope (75% targets, skin line) | ✅ W | Computed from rendered pixels; shown in colour workspace |
 | Shot matching against another project photo | ✅ W | color-engine test; web E2E |
 | Node-based grading, ACES/wide-gamut management, LUTs on video clips | ⬜ | Photo LUTs work; clip LUT selection next |
-| Graph editor, shapes, masks, tracking, chroma key | ⬜ | M9 |
+| Motion graph editor | ✅ (W, D) | Value-over-time curves for opacity/scale/X/Y/rotation; drag keys (order-preserving) and bezier handles (monotone time, bounded overshoot); easing presets; full keyboard control; seeks the preview. Same evaluator as preview and render. Web E2E: keys, keyboard, preview brightness, handle drag → custom curve, persisted across reload |
+| Shapes, masks, tracking, chroma key | ⬜ | M9 |
 | AI provider adapters: OpenAI (images, Whisper captions), Stability (generate, remove bg, erase, inpaint, outpaint, upscale) | 🟡 | Request shapes tested with mocked transport; **not run against live services** (no keys in this environment) |
 | AI job queue, progress, accept/reject, retry, plan limits | ✅ | API + ai-worker tests |
 | Demo mode (classical Lanczos upscale / median denoise) | 🧪 | Labelled "Demo · not AI" everywhere |

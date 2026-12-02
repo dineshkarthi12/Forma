@@ -6,9 +6,10 @@ import {
   EditError, addClip, addMarker, addTrack, clipEnd, createClip, findClip, moveClip, removeClip, rippleTrimEnd, setKeyframe, setSpeed,
   snapFrame, splitAll, timelineDuration, trimEnd, trimStart, updateClip, updateTrack, type Clip, type Timeline,
 } from "@forma/video-engine";
-import { Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
+import { ChartSpline, Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { ColorWheel } from "../color/ColorWheel";
+import { GraphEditor } from "./GraphEditor";
 import { PreviewPlayer, type PlayableAsset } from "./PreviewPlayer";
 
 export interface VideoEditorProps {
@@ -33,6 +34,7 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
   const [zoom, setZoom] = useState(4); // px per frame
   const [selected, setSelected] = useState<string | null>(null);
   const [snap, setSnap] = useState(true);
+  const [graphOpen, setGraphOpen] = useState(false);
   const duration = Math.max(timelineDuration(view), view.fps * 10);
   const fps = view.fps;
 
@@ -126,6 +128,7 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
         <IconButton label="Split at playhead (⌘K)" onClick={() => apply("Split", (t) => splitAll(t, frame))}><Scissors size={16} /></IconButton>
         <IconButton label="Delete clip" disabled={!selected} onClick={() => { if (selected) { apply("Delete clip", (t) => removeClip(t, selected)); setSelected(null); } }}><Trash2 size={16} /></IconButton>
         <IconButton label="Snapping (S)" active={snap} onClick={() => setSnap((s) => !s)}><Magnet size={16} /></IconButton>
+        <IconButton label="Graph editor" active={graphOpen} onClick={() => setGraphOpen((g) => !g)}><ChartSpline size={16} /></IconButton>
         <IconButton label="Add title" onClick={() => {
           const v = view.tracks.filter((t) => t.kind === "video").at(-1)!;
           apply("Add title", (t) => addClip(t, v.id, createClip({ kind: "title", name: "Title", start: frame, duration: fps * 3, title: { text: "Title", fontFamily: "Inter", fontSize: 96, color: "#FFFFFF", x: 0.5, y: 0.5 } })));
@@ -166,6 +169,14 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
             <IconButton label="Go to start" onClick={() => setFrame(0)}><SkipBack size={16} /></IconButton>
             <IconButton label={playing ? "Pause (Space)" : "Play (Space)"} size="md" onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={18} /> : <Play size={18} />}</IconButton>
           </div>
+          {graphOpen && (sel && sel.clip.kind !== "audio" ? (
+            <GraphEditor clip={sel.clip} fps={fps} frame={frame} onClose={() => setGraphOpen(false)}
+              onSeek={(f) => { setPlaying(false); setFrame(f); }}
+              onLive={(transform) => { if (!transform) return setLive(null); try { setLive(updateClip(history.state, sel.clip.id, { transform })); } catch { /* locked */ } }}
+              onCommit={(label, transform) => apply(label, (t) => updateClip(t, sel.clip.id, { transform }))} />
+          ) : (
+            <section aria-label="Graph editor" className="border-t border-border bg-surface p-3 text-body-sm text-text-secondary">Select a video, image or title clip to edit its motion curves.</section>
+          ))}
         </div>
 
         <aside className="w-[280px] shrink-0 overflow-y-auto border-l border-border bg-surface" aria-label="Clip inspector">

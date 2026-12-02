@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addClip, createClip, createTimeline, updateClip, compileFfmpegRender, type SourceInfo, type Timeline } from "./index";
+import { addClip, createClip, createTimeline, evaluateProperty, setKeyframe, staticProp, updateClip, compileFfmpegRender, type SourceInfo, type Timeline } from "./index";
 import { probe, runRender } from "./node";
 
 const hasFfmpeg = (() => {
@@ -41,6 +41,15 @@ function pixel(file: string, t: number, x: number, y: number): [number, number, 
   return [buf[0]!, buf[1]!, buf[2]!];
 }
 
+/** Number of pixels along a row (or column) whose channel `ch` exceeds `min`. */
+function extent(file: string, t: number, axis: "row" | "col", at: number, ch: number, min = 60): number {
+  const vf = axis === "row" ? `format=rgb24,crop=iw:1:0:${at}` : `format=rgb24,crop=1:ih:${at}:0`;
+  const buf = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]);
+  let n = 0;
+  for (let i = 0; i < buf.length / 3; i++) if (buf[i * 3 + ch]! > min) n++;
+  return n;
+}
+
 function audioRms(file: string, from: number, dur: number): number {
   const buf = execFileSync("ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-ss", String(from), "-t", String(dur), "-i", file,
@@ -50,6 +59,14 @@ function audioRms(file: string, from: number, dur: number): number {
   const n = buf.length / 2;
   for (let i = 0; i < n; i++) s += buf.readInt16LE(i * 2) ** 2;
   return Math.sqrt(s / Math.max(1, n)) / 32768;
+}
+
+/** Red 0–25, then a 50-frame clip of `second` from frame 25. */
+function twoSlot(second: string): Timeline {
+  let tl = createTimeline({ fps: 25, width: 640, height: 360 });
+  const v1 = tl.tracks[0]!.id;
+  tl = addClip(tl, v1, createClip({ kind: "video", name: "red", assetId: "red", start: 0, duration: 25, sourceIn: 0.5, sourceDuration: 4 }));
+  return addClip(tl, v1, createClip({ kind: "video", name: second, assetId: second, start: 25, duration: 50, sourceIn: 0, sourceDuration: 4 }));
 }
 
 function baseTimeline(): Timeline {
@@ -161,6 +178,43 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
     const plain = pixel(out, 1.4, 160, 90);
     for (const v of plain) expect(Math.abs(v - 128)).toBeLessThan(4); // ungraded clip untouched
   }, 60_000);
+
+  it("renders animated scale and opacity per frame, following the editor's curves", async () => {
+    let tl = twoSlot("blue");
+    const blue = tl.tracks[0]!.clips[1]!;
+    let scale = setKeyframe(staticProp(1), 0, 0.5, { type: "easeInOut" });
+    scale = setKeyframe(scale, 50, 1);
+    let opacity = setKeyframe(staticProp(1), 0, 0, { type: "linear" });
+    opacity = setKeyframe(opacity, 25, 1);
+    tl = updateClip(tl, blue.id, { transform: { ...blue.transform, scale, opacity } });
+    const out = join(dir, "animated.mp4");
+    const compiled = compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-1080p", output: out, workDir: dir });
+    expect(compiled.warnings).toEqual([]);
+    await runRender(compiled, { workDir: dir });
+    for (const local of [5, 15, 25, 45]) {
+      const t = (25 + local) / 25;
+      const s = evaluateProperty(scale, local);
+      const o = evaluateProperty(opacity, local);
+      // 320×180 source fits the 640×360 frame at 2×, so the clip is 640·s wide.
+      expect(Math.abs(extent(out, t, "row", 180, 2, 20) - 640 * s), `width at local frame ${local}`).toBeLessThanOrEqual(4);
+      expect(Math.abs(pixel(out, t, 320, 180)[2] - 255 * o), `opacity at local frame ${local}`).toBeLessThanOrEqual(10);
+    }
+  }, 120_000);
+
+  it("animates rotation on the clip's own clock (clip starting mid-timeline)", async () => {
+    let tl = twoSlot("red");
+    const red = tl.tracks[0]!.clips[1]!; // second slot, starts at frame 25
+    let rotation = setKeyframe(staticProp(0), 0, 0, { type: "linear" });
+    rotation = setKeyframe(rotation, 25, 90);
+    tl = updateClip(tl, red.id, { transform: { ...red.transform, scale: staticProp(0.5), rotation } });
+    const out = join(dir, "rotated.mp4");
+    await runRender(compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-1080p", output: out, workDir: dir }), { workDir: dir });
+    // Local frame 25 (t = 2 s): rotated 90°, so the 320×180 clip stands 180 wide × 320 tall.
+    expect(Math.abs(extent(out, 2.2, "row", 180, 0) - 180)).toBeLessThanOrEqual(6);
+    expect(Math.abs(extent(out, 2.2, "col", 320, 0) - 320)).toBeLessThanOrEqual(6);
+    // Local frame 0 (t = 1 s): unrotated, 320 wide.
+    expect(Math.abs(extent(out, 1.0, "row", 180, 0) - 320)).toBeLessThanOrEqual(6);
+  }, 120_000);
 
   it("renders ProRes 422 HQ-profile container", async () => {
     const out = join(dir, "master.mov");

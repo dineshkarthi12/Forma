@@ -68,8 +68,9 @@ export function atempoChain(speed: number): string[] {
  * an animated property. Eased segments are sampled so the render follows the
  * same curve as the preview.
  */
-export function keyframeExpr(p: AnimatableProperty, clipStartSec: number, fps: number): string {
-  if (p.keyframes.length === 0) return num(p.value);
+/** Samples an animated property at its keyframes and along eased segments (as the render does). */
+export function sampleProperty(p: AnimatableProperty): Array<[number, number]> {
+  if (p.keyframes.length === 0) return [[0, p.value]];
   const keys = [...p.keyframes].sort((a, b) => a.frame - b.frame);
   const first = keys[0]!.frame;
   const last = keys[keys.length - 1]!.frame;
@@ -77,16 +78,25 @@ export function keyframeExpr(p: AnimatableProperty, clipStartSec: number, fps: n
   const samples: Array<[number, number]> = [];
   for (let f = first; f < last; f += step) samples.push([f, evaluateProperty(p, f)]);
   samples.push([last, evaluateProperty(p, last)]);
+  return samples;
+}
+
+const even = (v: number) => Math.max(2, Math.ceil(v / 2) * 2);
+
+export function keyframeExpr(p: AnimatableProperty, clipStartSec: number, fps: number, tVar = "t"): string {
+  if (p.keyframes.length === 0) return num(p.value);
+  const samples = sampleProperty(p);
+  const first = samples[0]![0];
   if (samples.length === 1) return num(samples[0]![1]);
   const T = (f: number) => clipStartSec + f / fps;
   let expr = num(samples[samples.length - 1]![1]);
   for (let i = samples.length - 2; i >= 0; i--) {
     const [f0, v0] = samples[i]!;
     const [f1, v1] = samples[i + 1]!;
-    const seg = `${num(v0)}+(${num(v1 - v0)})*(t-${num(T(f0))})/${num(T(f1) - T(f0))}`;
-    expr = `if(lt(t\\,${num(T(f1))})\\,${seg}\\,${expr})`;
+    const seg = `${num(v0)}+(${num(v1 - v0)})*(${tVar}-${num(T(f0))})/${num(T(f1) - T(f0))}`;
+    expr = `if(lt(${tVar}\\,${num(T(f1))})\\,${seg}\\,${expr})`;
   }
-  return `if(lt(t\\,${num(T(first))})\\,${num(samples[0]![1])}\\,${expr})`;
+  return `if(lt(${tVar}\\,${num(T(first))})\\,${num(samples[0]![1])}\\,${expr})`;
 }
 
 /** Escapes a file path for use inside a quoted filtergraph option. */
@@ -174,11 +184,32 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
             gradeFilter = `lut3d=file='${escapePath(`${opts.workDir}/${name}`)}':interp=tetrahedral`;
           }
         }
-        const scale = c.transform.scale.value;
-        if (c.transform.scale.keyframes.length) warnings.add(`Animated scale on "${c.name}" renders at its first-frame value`);
-        if (c.transform.opacity.keyframes.length) warnings.add(`Animated opacity on "${c.name}" renders at its first-frame value`);
+        // Filters before the final setpts see clip-local time: t = 0 at visStart.
+        const localStart = (c.start - visStart) / fps;
+        const scaleP = c.transform.scale;
+        const animScale = scaleP.keyframes.length > 0;
+        const scale = scaleP.value;
         const parts = gradeFilter ? [head, gradeFilter] : [head];
-        if (c.kind === "video" || c.kind === "image") {
+        if (animScale) {
+          // Per-frame scale, then padded to a constant box (the largest size the
+          // animation reaches) so every later filter sees a fixed frame size.
+          const S = `max(0.001\\,${keyframeExpr(scaleP, localStart, fps)})`;
+          const maxS = Math.max(0.001, ...sampleProperty(scaleP).map(([, v]) => v));
+          if (c.kind === "video" || c.kind === "image") {
+            parts.push(
+              `scale=w='max(2\\,trunc(${W}*${S}/2)*2)':h='max(2\\,trunc(${H}*${S}/2)*2)':force_original_aspect_ratio=decrease:force_divisible_by=2:eval=frame`,
+              "setsar=1",
+              "format=yuva420p",
+              `pad=w=${even(W * maxS)}:h=${even(H * maxS)}:x='(ow-iw)/2':y='(oh-ih)/2':color=0x00000000:eval=frame`,
+            );
+          } else {
+            parts.push(
+              "format=yuva420p",
+              `scale=w='max(2\\,trunc(iw*${S}/2)*2)':h='max(2\\,trunc(ih*${S}/2)*2)':eval=frame`,
+              `pad=w=${even(W * maxS)}:h=${even(H * maxS)}:x='(ow-iw)/2':y='(oh-ih)/2':color=0x00000000:eval=frame`,
+            );
+          }
+        } else if (c.kind === "video" || c.kind === "image") {
           parts.push(
             `scale=w=${Math.round(W * scale)}:h=${Math.round(H * scale)}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
             "setsar=1",
@@ -187,12 +218,14 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
         } else if (scale !== 1) parts.push(`scale=w=iw*${num(scale)}:h=ih*${num(scale)}`, "format=yuva420p");
         const rot = c.transform.rotation;
         if (rot.value !== 0 || rot.keyframes.length) {
-          const startSec = (c.start - inF) / fps;
-          const a = rot.keyframes.length ? `(${keyframeExpr(rot, startSec, fps)})*PI/180` : `${num(rot.value)}*PI/180`;
-          parts.push(`rotate=a='${a}':c=none:ow=hypot(iw\\,ih):oh=hypot(iw\\,ih)`);
+          const a = rot.keyframes.length ? `(${keyframeExpr(rot, localStart, fps)})*PI/180` : `${num(rot.value)}*PI/180`;
+          parts.push(`rotate=a='${a}':c=0x00000000:ow=hypot(iw\\,ih):oh=hypot(iw\\,ih)`);
         }
-        const opacity = evaluateProperty(c.transform.opacity, 0);
-        if (opacity < 1) parts.push(`colorchannelmixer=aa=${num(opacity)}`);
+        const opP = c.transform.opacity;
+        if (opP.keyframes.length) {
+          // Per-frame opacity on the alpha plane (geq's time variable is T).
+          parts.push("format=yuva420p", `geq=lum='lum(X\\,Y)':cb='cb(X\\,Y)':cr='cr(X\\,Y)':a='alpha(X\\,Y)*clip(${keyframeExpr(opP, localStart, fps, "T")}\\,0\\,1)'`);
+        } else if (opP.value < 1) parts.push(`colorchannelmixer=aa=${num(Math.max(0, opP.value))}`);
         // fades on the alpha channel: crossfade (pre-roll), fade in, fade out
         const preRoll = (c.start - visStart) / fps;
         if (early > 0 && preRoll > 0) parts.push(`fade=t=in:st=0:d=${num(preRoll)}:alpha=1`);
