@@ -4,7 +4,7 @@ export type RenderTarget = "preview" | "full";
 
 export type ToWorker =
   | { type: "load"; width: number; height: number; buffer: ArrayBuffer; previewMaxEdge: number }
-  | { type: "render"; id: number; edit: PhotoEdit; target: RenderTarget; skipDetail?: boolean; lutText?: string | null };
+  | { type: "render"; id: number; edit: PhotoEdit; target: RenderTarget; skipDetail?: boolean; lutText?: string | null; /** Output scale relative to the target (fast live previews). */ scale?: number };
 
 export type FromWorker =
   | { type: "loaded"; width: number; height: number; previewWidth: number; previewHeight: number }

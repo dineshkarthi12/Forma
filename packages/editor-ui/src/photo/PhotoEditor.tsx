@@ -2,7 +2,7 @@ import { channelStats, matchShot, NEUTRAL_GRADE, parseCube } from "@forma/color-
 import { autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
-import { Columns2, Crop, Download, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Columns2, Crop, Download, Layers, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ColorPanel } from "../color/ColorPanel";
 import { Scopes } from "../color/Scopes";
@@ -10,6 +10,8 @@ import { CropOverlay } from "./CropOverlay";
 import { CurveEditor } from "./CurveEditor";
 import { encodeImage } from "./decode";
 import { Histogram } from "./Histogram";
+import { LayersPanel } from "./LayersPanel";
+import { MaskOverlay, type BrushSettings } from "./MaskOverlay";
 import { GpuPhotoRenderer } from "./gpu-renderer";
 import { RenderClient, type Rendered, type WorkerFactory } from "./render-client";
 
@@ -39,7 +41,7 @@ export interface PhotoEditorProps {
   references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
 
-type Tool = "adjust" | "crop";
+type Tool = "adjust" | "crop" | "layers";
 const ASPECTS: Array<{ id: string; label: string; ratio: number | null }> = [
   { id: "free", label: "Free", ratio: null },
   { id: "original", label: "Original", ratio: -1 },
@@ -66,10 +68,13 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const current = draft ?? edit;
   const client = useMemo(() => new RenderClient(workerFactory), [workerFactory]);
   const [ready, setReady] = useState(false);
-  const [rendered, setRendered] = useState<(Rendered & { key?: string }) | null>(null);
+  const [rendered, setRendered] = useState<(Rendered & { key?: string; lowRes?: boolean }) | null>(null);
   const [original, setOriginal] = useState<Rendered | null>(null);
   const [compare, setCompare] = useState(false);
   const [tool, setTool] = useState<Tool>("adjust");
+  const [layerId, setLayerId] = useState<string | null>(null);
+  const [brush, setBrush] = useState<BrushSettings>({ mode: "off", size: 0.06, feather: 0.6, flow: 1 });
+  const [showMask, setShowMask] = useState(false);
   const [aspect, setAspect] = useState("free");
   const [curveCh, setCurveCh] = useState<"master" | "r" | "g" | "b">("master");
   const [hslMode, setHslMode] = useState<"hue" | "saturation" | "luminance">("saturation");
@@ -94,9 +99,12 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   useEffect(() => () => client.dispose(), [client]);
 
   // GPU preview (WebGL2) for instant feedback while dragging; null = unavailable.
-  const gpu = useMemo(() => GpuPhotoRenderer.create(), []);
+  const gpuDevice = useMemo(() => GpuPhotoRenderer.create(), []);
   const proxy = useMemo(() => downscale(source, 1600), [source]);
-  useEffect(() => gpu?.setSource(proxy), [gpu, proxy]);
+  useEffect(() => gpuDevice?.setSource(proxy), [gpuDevice, proxy]);
+  // Layers (masks, blend modes) render on the CPU only: the GPU preview steps aside while any are visible.
+  const hasLayers = current.layers.some((l) => l.visible);
+  const gpu = hasLayers ? null : gpuDevice;
   const lutObj = useMemo(() => { try { return lutText ? parseCube(lutText) : null; } catch { return null; } }, [lutText]);
   const [gpuMs, setGpuMs] = useState<number | null>(null);
   // Identity of what should be on screen; CPU results are painted only when they match it.
@@ -121,7 +129,9 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
     const renderEdit: PhotoEdit = tool === "crop" ? { ...current, geometry: { ...current.geometry, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: current.geometry.straighten } } : current;
     let alive = true;
     const key = viewKey;
-    client.preview(renderEdit, { skipDetail: draft !== null, lutText }).then((r) => alive && r && setRendered({ ...r, key }), (e: Error) => setError(e.message));
+    // With layers there is no GPU preview, so live drags render at half resolution for responsiveness.
+    const scale = draft !== null && hasLayers ? 0.5 : 1;
+    client.preview(renderEdit, { skipDetail: draft !== null, lutText, scale }).then((r) => alive && r && setRendered({ ...r, key, lowRes: scale < 1 }), (e: Error) => setError(e.message));
     return () => {
       alive = false;
     };
@@ -137,9 +147,18 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   useEffect(() => {
     const c = canvasRef.current;
     if (!c || !shown) return;
+    const img = new ImageData(new Uint8ClampedArray(shown.data), shown.width, shown.height);
+    if ("lowRes" in shown && shown.lowRes && c.width > shown.width && Math.abs(c.width / c.height - shown.width / shown.height) < 0.02) {
+      // Half-resolution live frame: stretch into the existing canvas so the layout doesn't jump.
+      const tmp = document.createElement("canvas");
+      tmp.width = shown.width; tmp.height = shown.height;
+      tmp.getContext("2d")!.putImageData(img, 0, 0);
+      c.getContext("2d")!.drawImage(tmp, 0, 0, c.width, c.height);
+      return;
+    }
     c.width = shown.width;
     c.height = shown.height;
-    c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(shown.data), shown.width, shown.height), 0, 0);
+    c.getContext("2d")!.putImageData(img, 0, 0);
   }, [shown, compare]);
 
   // edit helpers
@@ -197,6 +216,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         <div className="mx-1 h-5 w-px bg-border" />
         <IconButton label="Adjust" active={tool === "adjust"} onClick={() => setTool("adjust")}><Sparkles size={16} /></IconButton>
         <IconButton label="Crop & rotate (C)" active={tool === "crop"} onClick={() => setTool(tool === "crop" ? "adjust" : "crop")}><Crop size={16} /></IconButton>
+        <IconButton label="Layers & masks" active={tool === "layers"} onClick={() => setTool(tool === "layers" ? "adjust" : "layers")}><Layers size={16} /></IconButton>
         <IconButton label="Before / after (\)" active={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={16} /></IconButton>
         <div className="mx-1 h-5 w-px bg-border" />
         <Button size="sm" variant="ghost" icon={<Wand2 size={14} />} onClick={() => original && commit("Auto tone", { basic: autoTone({ width: original.width, height: original.height, data: original.data }) })}>Auto</Button>
@@ -220,7 +240,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
             <div key={g} className="px-2 pt-2">
               <p className="px-1 pb-1 text-caption text-text-muted">{g}</p>
               {BUILT_IN_PRESETS.filter((p) => p.group === g).map((p) => (
-                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, ...p.patch })}
+                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, layers: current.layers, ...p.patch })}
                   className="block w-full rounded-sm px-2 py-1.5 text-left text-body-sm text-text hover:bg-surface2 focus-visible:outline-none focus-visible:shadow-focus">
                   {p.name}
                 </button>
@@ -243,6 +263,14 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 })()} frameAspect={oriented.width / oriented.height}
                   onChange={(crop) => live({ geometry: { crop } })} onCommit={(crop) => commit("Crop", { geometry: { crop } }, "crop")} />
               )}
+              {tool === "layers" && rendered && !compare && (() => {
+                const sel = current.layers.find((l) => l.id === layerId);
+                return sel ? (
+                  <MaskOverlay layer={sel} geometry={current.geometry} srcW={source.width} srcH={source.height} brush={brush} showMask={showMask} image={rendered}
+                    onLive={(l) => live({ layers: current.layers.map((x) => (x.id === l.id ? l : x)) })}
+                    onCommit={(label, l) => commit(label, { layers: current.layers.map((x) => (x.id === l.id ? l : x)) })} />
+                ) : null;
+              })()}
               {compare && <span className="absolute left-2 top-2 rounded-sm bg-text/70 px-2 py-0.5 text-caption text-white">Before</span>}
             </div>
           )}
@@ -278,6 +306,10 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 <Button size="sm" variant="primary" className="w-full" onClick={() => setTool("adjust")}>Done</Button>
               </div>
             </PanelSection>
+          ) : tool === "layers" ? (
+            <LayersPanel layers={current.layers} selectedId={layerId} onSelect={setLayerId}
+              onLive={(layers) => live({ layers })} onCommit={(label, layers, key) => commit(label, { layers }, key)}
+              brush={brush} onBrush={setBrush} showMask={showMask} onShowMask={setShowMask} />
           ) : mode === "color" ? (
             <ColorPanel grade={current.grade ?? NEUTRAL_GRADE} luts={luts} lutId={current.lutAssetId}
               onLive={(g) => live({ grade: g })}

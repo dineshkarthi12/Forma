@@ -32,7 +32,8 @@ export function createRenderHandler(post: (m: FromWorker, t?: Transferable[]) =>
       }
       const t0 = performance.now();
       const src = msg.target === "full" ? full : preview;
-      const out = renderPhoto(src, msg.edit, { lut, skipDetail: msg.skipDetail, scale: 1, detailScale: src.width / full.width });
+      const scale = Math.min(1, Math.max(0.1, msg.scale ?? 1));
+      const out = renderPhoto(src, msg.edit, { lut, skipDetail: msg.skipDetail, scale, detailScale: (src.width / full.width) * scale });
       post({ type: "rendered", id: msg.id, target: msg.target, width: out.width, height: out.height, buffer: out.data.buffer as ArrayBuffer, ms: performance.now() - t0 }, [out.data.buffer as ArrayBuffer]);
     } catch (e) {
       post({ type: "error", id: msg.type === "render" ? msg.id : undefined, message: (e as Error).message });

@@ -74,6 +74,64 @@ export interface PhotoEdit {
   grade: ColorGrade | null;
   /** Workspace asset id of a LUT used by `grade`. Resolved by the host app. */
   lutAssetId: string | null;
+  /** Masked adjustment / fill layers, bottom to top, applied after the global pipeline. */
+  layers: PhotoLayer[];
+}
+
+export const BLEND_MODES = ["normal", "multiply", "screen", "overlay", "softLight", "color", "luminosity"] as const;
+export type BlendMode = (typeof BLEND_MODES)[number];
+
+/**
+ * Mask geometry lives in SOURCE coordinates (u, v ∈ 0–1 of the original image),
+ * so masks stay on the content when the photo is cropped, rotated or flipped.
+ * Lengths (radii, brush size) are in units of the source's short edge.
+ */
+export interface BrushStroke {
+  erase: boolean;
+  /** Radius, short-edge units. */
+  size: number;
+  /** 0 = hard edge … 1 = fully soft. */
+  feather: number;
+  /** Opacity of one stroke, 0–1. */
+  flow: number;
+  /** Flat [u0, v0, u1, v1, …]. */
+  points: number[];
+}
+
+export interface LayerMask {
+  kind: "full" | "linear" | "radial" | "brush";
+  /** Gradient from fully applied at (x0, y0) to none at (x1, y1). */
+  linear: { x0: number; y0: number; x1: number; y1: number };
+  /** Ellipse centre (source coords), radii in short-edge units, rotation in degrees. */
+  radial: { cx: number; cy: number; rx: number; ry: number; angle: number; feather: number };
+  /** Painted on top of the base shape, in order (add or erase). */
+  strokes: BrushStroke[];
+  invert: boolean;
+  /** Optional luminance range (0–1) limiting where the mask applies. */
+  range: { enabled: boolean; min: number; max: number; feather: number };
+}
+
+export interface LayerAdjust {
+  exposure: number; // EV −4…4
+  contrast: number; // −100…100
+  highlights: number;
+  shadows: number;
+  temperature: number;
+  tint: number;
+  saturation: number;
+}
+
+export interface PhotoLayer {
+  id: string;
+  name: string;
+  kind: "adjust" | "fill";
+  visible: boolean;
+  opacity: number; // 0–1
+  blend: BlendMode;
+  adjust: LayerAdjust;
+  /** Fill colour (#RRGGBB) for fill layers. */
+  color: string;
+  mask: LayerMask;
 }
 
 export type PhotoEditPatch = {

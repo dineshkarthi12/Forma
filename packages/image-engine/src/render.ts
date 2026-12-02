@@ -1,5 +1,6 @@
 import type { Lut } from "@forma/color-engine";
 import { renderGeometry } from "./geometry";
+import { applyLayers } from "./layers";
 import { applyDetail } from "./spatial";
 import { compileTone } from "./tone";
 import type { PhotoEdit, RgbaImage, RgbaImage16 } from "./types";
@@ -27,6 +28,7 @@ export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions
   const geo = renderGeometry(src, edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
+  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);
   const out = geo.data; // reuse buffer; alpha already set by geometry
   const n = geo.width * geo.height;
   for (let p = 0; p < n; p++) {
@@ -47,6 +49,7 @@ export function renderPhoto16(src: RgbaImage16, edit: PhotoEdit, opts: RenderOpt
   const geo = renderGeometry(src, edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
+  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);
   const out = geo.data;
   const n = geo.width * geo.height;
   for (let p = 0; p < n; p++)

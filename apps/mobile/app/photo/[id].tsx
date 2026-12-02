@@ -230,7 +230,7 @@ export default function MobilePhotoEditor() {
         {tool === "presets" && (
           <View style={{ gap: 8 }}>
             {BUILT_IN_PRESETS.map((p) => (
-              <Pressable key={p.id} accessibilityRole="button" onPress={() => commit({ ...(defaultPhotoEdit() as PhotoEditPatch), geometry: edit.geometry, ...p.patch })}
+              <Pressable key={p.id} accessibilityRole="button" onPress={() => commit({ ...(defaultPhotoEdit() as PhotoEditPatch), geometry: edit.geometry, layers: edit.layers, ...p.patch })}
                 style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: t.radius.md, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
                 <Text style={[t.text.body, { color: c.text }]}>{p.name} <Text style={{ color: c.textMuted }}>· {p.group}</Text></Text>
               </Pressable>

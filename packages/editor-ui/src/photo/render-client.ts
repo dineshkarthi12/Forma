@@ -21,7 +21,7 @@ export class RenderClient {
   private local: ((m: ToWorker) => void) | null = null;
   private seq = 0;
   private inflight = false;
-  private pending: { edit: PhotoEdit; skipDetail: boolean; lutText: string | null; resolve: (r: Rendered | null) => void } | null = null;
+  private pending: { edit: PhotoEdit; skipDetail: boolean; lutText: string | null; scale: number; resolve: (r: Rendered | null) => void } | null = null;
   private waiters = new Map<number, (r: Rendered | null, err?: string) => void>();
   private loadWaiter: ((info: { width: number; height: number; previewWidth: number; previewHeight: number }) => void) | null = null;
   private loadReject: ((e: Error) => void) | null = null;
@@ -61,19 +61,19 @@ export class RenderClient {
     });
   }
 
-  private renderNow(edit: PhotoEdit, target: RenderTarget, skipDetail: boolean, lutText: string | null) {
+  private renderNow(edit: PhotoEdit, target: RenderTarget, skipDetail: boolean, lutText: string | null, scale = 1) {
     const id = ++this.seq;
     return new Promise<Rendered | null>((resolve, reject) => {
       this.waiters.set(id, (r, err) => (err ? reject(new Error(err)) : resolve(r)));
-      this.send({ type: "render", id, edit, target, skipDetail, lutText });
+      this.send({ type: "render", id, edit, target, skipDetail, lutText, scale });
     });
   }
 
   /** Latest-wins preview render. Superseded requests resolve with null. */
-  preview(edit: PhotoEdit, opts: { skipDetail?: boolean; lutText?: string | null } = {}): Promise<Rendered | null> {
+  preview(edit: PhotoEdit, opts: { skipDetail?: boolean; lutText?: string | null; scale?: number } = {}): Promise<Rendered | null> {
     return new Promise((resolve) => {
       this.pending?.resolve(null);
-      this.pending = { edit, skipDetail: !!opts.skipDetail, lutText: opts.lutText ?? null, resolve };
+      this.pending = { edit, skipDetail: !!opts.skipDetail, lutText: opts.lutText ?? null, scale: opts.scale ?? 1, resolve };
       void this.pump();
     });
   }
@@ -84,7 +84,7 @@ export class RenderClient {
     this.pending = null;
     this.inflight = true;
     try {
-      job.resolve(await this.renderNow(job.edit, "preview", job.skipDetail, job.lutText));
+      job.resolve(await this.renderNow(job.edit, "preview", job.skipDetail, job.lutText, job.scale));
     } catch {
       job.resolve(null);
     } finally {

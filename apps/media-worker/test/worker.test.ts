@@ -161,6 +161,29 @@ describe("photo export", () => {
     expect(published.some((e) => e.type === "export.updated" && e.status === "SUCCEEDED")).toBe(true);
   });
 
+  it("applies masked layers in full-resolution server exports (16-bit too)", async () => {
+    const png = await sharp({ create: { width: 600, height: 400, channels: 3, background: { r: 100, g: 100, b: 100 } } }).png().toBuffer();
+    const a = await addAsset("layers.png", "IMAGE", "image/png", png);
+    const p = await prisma.project.create({ data: { workspaceId, name: "Layered", kind: "PHOTO", createdById: userId, headVersion: 1 } });
+    const { createLayer, defaultPhotoEdit, patchPhotoEdit } = await import("@forma/image-engine");
+    const l = createLayer("adjust", "linear");
+    l.adjust.exposure = 1;
+    l.mask.linear = { x0: 0.5, y0: 0, x1: 0.5, y1: 0.5 }; // top half only
+    const edit = patchPhotoEdit(defaultPhotoEdit(), { layers: [l], geometry: { flipV: true } }); // flipped: effect lands at the bottom
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: { [a.id]: { assetId: a.id, edit, modifiedAt: 1 } }, activePhotoId: a.id, timeline: null } as object, client: "web", authorId: userId } });
+    for (const [preset, params] of [["photo-png", {}], ["photo-tiff", { bitDepth: 16 }]] as const) {
+      const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset, fileName: `layers.${preset === "photo-png" ? "png" : "tif"}`, version: 1, assetId: a.id, params } });
+      await processPhotoExport(ctx, job.id);
+      const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+      expect(done.status).toBe("SUCCEEDED");
+      const out = await streamToBuffer((await storage.get(done.outputKey!)).body);
+      const { data, info } = await sharp(out).raw({ depth: "uchar" }).toBuffer({ resolveWithObject: true });
+      const at = (y: number) => data[(y * info.width + 300) * info.channels]!;
+      expect(at(395), preset).toBeGreaterThan(125); // source top (now bottom) brightened
+      expect(Math.abs(at(5) - 100), preset).toBeLessThanOrEqual(2); // source bottom untouched
+    }
+  });
+
   it("fails cleanly for missing photos", async () => {
     const p = await prisma.project.findFirstOrThrow({ where: { name: "Stills" } });
     const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "x.png", version: 1, assetId: "missing" } });

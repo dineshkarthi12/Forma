@@ -1,4 +1,5 @@
 import { normalizeGrade } from "@forma/color-engine";
+import { normalizeLayers } from "./layers";
 import { HSL_BANDS, type HslAdjust, type HslBand, type PhotoEdit, type PhotoEditPatch } from "./types";
 
 const identity = () => [{ x: 0, y: 0 }, { x: 1, y: 1 }];
@@ -17,6 +18,7 @@ export function defaultPhotoEdit(): PhotoEdit {
     effects: { vignette: 0, vignetteMidpoint: 50 },
     grade: null,
     lutAssetId: null,
+    layers: [],
   };
 }
 
@@ -82,6 +84,7 @@ export function normalizePhotoEdit(patch: PhotoEditPatch | Record<string, unknow
     effects: { vignette: clamp(fx.vignette, -100, 100, 0), vignetteMidpoint: clamp(fx.vignetteMidpoint, 0, 100, 50) },
     grade: p.grade ? normalizeGrade(p.grade) : null,
     lutAssetId: typeof p.lutAssetId === "string" ? p.lutAssetId : null,
+    layers: normalizeLayers((p as { layers?: unknown }).layers),
   };
 }
 

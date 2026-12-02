@@ -33,6 +33,16 @@ ports dcraw's `gamma_curve` constants and inverts that curve exactly, then the
 shared `linearToSrgb8` encoder (image-engine) produces the editing source — the
 same encoder the server uses.
 
+**Layers:** after the global pipeline (tone → grade → detail), visible layers
+apply bottom to top on the float RGB buffer (`image-engine/src/layers.ts`).
+Each layer computes a per-pixel mask — shape (whole/linear/radial) plus ordered
+brush strokes (add: m + c·(1−m); erase: m·(1−c)), optional invert and luminance
+range — then blends its colour (a local adjustment of the pixel, or a fill
+colour) with a W3C blend mode, weighted by mask × opacity. Mask geometry is
+stored in source coordinates; output→source mapping mirrors `renderGeometry`
+(affine, solved once per render), so previews from proxies, full-resolution
+exports and 16-bit exports agree.
+
 **Bit depth:** editing previews are 8-bit. `renderPhoto16` runs the same
 pipeline on 16-bit data (transfer and tone tables sized for 16-bit precision)
 for PNG/TIFF 16-bit exports, which the media worker encodes with exact
