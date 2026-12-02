@@ -2,7 +2,7 @@ import type { Lut } from "@forma/color-engine";
 import { renderGeometry } from "./geometry";
 import { applyDetail } from "./spatial";
 import { compileTone } from "./tone";
-import type { PhotoEdit, RgbaImage } from "./types";
+import type { PhotoEdit, RgbaImage, RgbaImage16 } from "./types";
 
 export interface RenderOptions {
   /** Output scale relative to the cropped full-resolution size (previews use < 1). */
@@ -36,6 +36,32 @@ export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions
     out[p * 4 + 2] = rgb[p * 3 + 2]! * 255;
   }
   return geo;
+}
+
+/**
+ * 16-bit render for high-bit-depth export: same pipeline, 16-bit in and out,
+ * so gradients keep thousands of levels instead of 256.
+ */
+export function renderPhoto16(src: RgbaImage16, edit: PhotoEdit, opts: RenderOptions = {}): RgbaImage16 {
+  const scale = opts.scale ?? 1;
+  const geo = renderGeometry(src, edit.geometry, scale);
+  const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
+  if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
+  const out = geo.data;
+  const n = geo.width * geo.height;
+  for (let p = 0; p < n; p++)
+    for (let c = 0; c < 3; c++) {
+      const v = rgb[p * 3 + c]!;
+      out[p * 4 + c] = v <= 0 ? 0 : v >= 1 ? 65535 : Math.round(v * 65535);
+    }
+  return geo;
+}
+
+/** Widens 8-bit RGBA to 16-bit (v × 257, exact inverse of >> 8 rounding). */
+export function widen16(img: RgbaImage): RgbaImage16 {
+  const data = new Uint16Array(img.data.length);
+  for (let i = 0; i < data.length; i++) data[i] = img.data[i]! * 257;
+  return { width: img.width, height: img.height, data };
 }
 
 /** Box-downscales an image so its longest edge is at most `maxEdge` (for preview proxies). */

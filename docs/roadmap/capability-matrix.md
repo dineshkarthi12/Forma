@@ -24,7 +24,8 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Non-destructive edits saved to project versions | ✅ | ✅ (.forma) | ⬜ | web E2E reload persists; desktop E2E save |
 | Full-res export JPEG/PNG/WebP (8-bit sRGB) | ✅ | ✅ | 🟡 server | web E2E checks SOF dimensions; desktop E2E; server photo-export job (worker test: orientation + exposure verified) used by mobile |
 | Layers, masks, blend modes, healing/clone, text, shapes | ⬜ | ⬜ | ⬜ | M8+ |
-| 16-bit / print colour profiles export | ⬜ | ⬜ | ⬜ | M8 |
+| 16-bit export (PNG · TIFF) | ✅ (S) | ⬜ | ✅ (S) | Engine renders 16-bit end to end (identity round-trip ≤ 24/65535; > 5000 distinct levels through an edit); exact encoders verified by FFmpeg; RAW exports keep the 16-bit development (grey patch exact to 16-bit); web E2E |
+| Print colour profiles (CMYK/ICC soft-proofing), 16-bit TIFF/PNG *sources* | ⬜ | ⬜ | ⬜ | 16-bit sources are decoded at 8 bits today |
 | GPU (WebGL2) live preview | ✅ | ✅ | ⬜ | Pipeline baked into two 3D LUTs around the vignette + per-pixel geometry; golden test vs CPU (mean ≤ 0.5, p99 ≤ 4 codes, identity exact); E2E drag test. CPU worker stays authoritative (detail, scopes, export) |
 | Batch processing | ⬜ | ⬜ | ⬜ | |
 

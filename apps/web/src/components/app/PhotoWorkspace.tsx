@@ -80,11 +80,12 @@ export function PhotoWorkspace({ projectId, mode }: { projectId: string; mode: "
       <div className="min-h-0 flex-1">
         <PhotoEditor key={mode} mode={mode} source={source} sourceName={asset.name} initialEdit={doc.photos[assetId]?.edit} onEditChange={onEditChange}
           workerFactory={createRenderWorker} luts={luts} references={references}
-          onServerExport={asset.kind === "RAW" ? async (o) => {
+          preferServerExport={asset.kind === "RAW"}
+          onServerExport={async (o) => {
             await project.saveNow();
-            await api.createPhotoExport(projectId, { assetId: asset.id, format: o.format, quality: o.quality });
+            await api.createPhotoExport(projectId, { assetId: asset.id, format: o.format, quality: o.quality, bitDepth: o.bitDepth });
             router.push(`/app/projects/${projectId}?tab=exports`);
-          } : undefined}
+          }}
           toolbarExtra={<>
             <Tabs label="Workspace" size="sm" value={mode} onChange={async (m) => {
                 await project.saveNow(); // flush before the other workspace loads the head version

@@ -1,4 +1,4 @@
-import type { CropRect, PhotoEdit, RgbaImage } from "./types";
+import type { CropRect, PhotoEdit, RgbaImage, RgbaImage16 } from "./types";
 
 /** Size of the source after quarter-turn orientation. */
 export function orientedSize(w: number, h: number, orientation: number): { width: number; height: number } {
@@ -34,12 +34,15 @@ export function maxCropForStraighten(frameW: number, frameH: number, angleDeg: n
  * `scale` resizes the output (e.g. 0.25 for an interactive preview).
  * Pixels that fall outside the source are transparent black.
  */
-export function renderGeometry(src: RgbaImage, geometry: PhotoEdit["geometry"], scale = 1): RgbaImage {
+export function renderGeometry(src: RgbaImage, geometry: PhotoEdit["geometry"], scale?: number): RgbaImage;
+export function renderGeometry(src: RgbaImage16, geometry: PhotoEdit["geometry"], scale?: number): RgbaImage16;
+export function renderGeometry(src: RgbaImage | RgbaImage16, geometry: PhotoEdit["geometry"], scale = 1): RgbaImage | RgbaImage16 {
   const { width: OW, height: OH } = orientedSize(src.width, src.height, geometry.orientation);
   const full = outputSize(src.width, src.height, geometry);
   const outW = Math.max(1, Math.round(full.width * scale));
   const outH = Math.max(1, Math.round(full.height * scale));
-  const out = new Uint8ClampedArray(outW * outH * 4);
+  const wide = src.data instanceof Uint16Array;
+  const out = wide ? new Uint16Array(outW * outH * 4) : new Uint8ClampedArray(outW * outH * 4);
   const { crop, straighten, orientation, flipH, flipV } = geometry;
   const theta = (straighten * Math.PI) / 180;
   const cos = Math.cos(-theta), sin = Math.sin(-theta);
@@ -58,7 +61,7 @@ export function renderGeometry(src: RgbaImage, geometry: PhotoEdit["geometry"], 
       const start = ((y0 + oy) * SW + x0) * 4;
       out.set(sd.subarray(start, start + outW * 4), oy * outW * 4);
     }
-    return { width: outW, height: outH, data: out };
+    return { width: outW, height: outH, data: out } as RgbaImage | RgbaImage16;
   }
 
   for (let oy = 0; oy < outH; oy++) {
@@ -100,11 +103,12 @@ export function renderGeometry(src: RgbaImage, geometry: PhotoEdit["geometry"], 
         }
       const n = ss * ss;
       const o = (oy * outW + ox) * 4;
-      out[o] = r / n;
-      out[o + 1] = g / n;
-      out[o + 2] = b / n;
-      out[o + 3] = a / n;
+      // Uint8ClampedArray rounds on assignment; Uint16Array truncates, so round explicitly.
+      out[o] = wide ? Math.round(r / n) : r / n;
+      out[o + 1] = wide ? Math.round(g / n) : g / n;
+      out[o + 2] = wide ? Math.round(b / n) : b / n;
+      out[o + 3] = wide ? Math.round(a / n) : a / n;
     }
   }
-  return { width: outW, height: outH, data: out };
+  return { width: outW, height: outH, data: out } as RgbaImage | RgbaImage16;
 }

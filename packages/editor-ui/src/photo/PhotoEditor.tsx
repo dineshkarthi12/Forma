@@ -32,7 +32,9 @@ export interface PhotoEditorProps {
    * When set, Export renders on the server (e.g. RAW files: full-resolution
    * development from the RAW instead of the editing preview).
    */
-  onServerExport?: (opts: { format: "jpeg" | "png" | "webp"; quality: number }) => Promise<void>;
+  onServerExport?: (opts: { format: "jpeg" | "png" | "webp" | "tiff"; quality: number; bitDepth: 8 | 16 }) => Promise<void>;
+  /** Route every export to the server (e.g. RAW: develop from the original). */
+  preferServerExport?: boolean;
   /** Other images in the project, for shot matching in colour mode. */
   references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
@@ -56,7 +58,7 @@ function useHistory(h: History<PhotoEdit>) {
   );
 }
 
-export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport, onServerExport, mode = "photo", references = [] }: PhotoEditorProps) {
+export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport, onServerExport, preferServerExport = false, mode = "photo", references = [] }: PhotoEditorProps) {
   const toast = useToast();
   const history = useMemo(() => new History<PhotoEdit>(initialEdit ?? defaultPhotoEdit(), { coalesceWindowMs: 1200 }), [source]); // eslint-disable-line react-hooks/exhaustive-deps
   const edit = useHistory(history);
@@ -362,7 +364,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         </aside>
       </div>
 
-      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} sourceName={sourceName} serverExport={onServerExport}
+      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} sourceName={sourceName} serverExport={onServerExport} preferServer={preferServerExport}
         render={async () => {
           const r = await client.full(edit, lutText);
           if (!r) throw new Error("Render failed");
@@ -391,31 +393,39 @@ function defaultGrade() {
   };
 }
 
-function ExportDialog({ open, onClose, sourceName, render, onDone, serverExport }: {
-  serverExport?: (opts: { format: "jpeg" | "png" | "webp"; quality: number }) => Promise<void>;
+function ExportDialog({ open, onClose, sourceName, render, onDone, serverExport, preferServer }: {
+  serverExport?: (opts: { format: "jpeg" | "png" | "webp" | "tiff"; quality: number; bitDepth: 8 | 16 }) => Promise<void>;
+  preferServer?: boolean;
   open: boolean;
   onClose: () => void;
   sourceName: string;
   render: () => Promise<Rendered>;
   onDone: (blob: Blob, name: string) => Promise<void>;
 }) {
-  const [format, setFormat] = useState<"image/jpeg" | "image/png" | "image/webp">("image/jpeg");
+  const [format, setFormat] = useState<"image/jpeg" | "image/png" | "image/webp" | "png16" | "tiff16">("image/jpeg");
+  const deep = format === "png16" || format === "tiff16";
+  const useServer = !!serverExport && (preferServer || deep);
   const [quality, setQuality] = useState(92);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const ext = format === "image/jpeg" ? "jpg" : format === "image/png" ? "png" : "webp";
+  const ext = format === "image/jpeg" ? "jpg" : format === "image/png" || format === "png16" ? "png" : format === "tiff16" ? "tif" : "webp";
   const name = `${sourceName.replace(/\.[^.]+$/, "")}-edit.${ext}`;
   const go = async () => {
     setBusy(true);
     setErr(null);
     try {
-      if (serverExport) {
-        await serverExport({ format: format === "image/jpeg" ? "jpeg" : format === "image/png" ? "png" : "webp", quality });
+      if (useServer) {
+        await serverExport!({
+          format: format === "image/jpeg" ? "jpeg" : format === "image/webp" ? "webp" : format === "tiff16" ? "tiff" : "png",
+          quality,
+          bitDepth: deep ? 16 : 8,
+        });
         onClose();
         return;
       }
+      if (deep) throw new Error("16-bit export needs a FORMA server connection");
       const r = await render();
-      const blob = await encodeImage({ width: r.width, height: r.height, data: r.data }, format, quality / 100);
+      const blob = await encodeImage({ width: r.width, height: r.height, data: r.data }, format as "image/jpeg" | "image/png" | "image/webp", quality / 100);
       await onDone(blob, name);
       onClose();
     } catch (e) {
@@ -426,7 +436,7 @@ function ExportDialog({ open, onClose, sourceName, render, onDone, serverExport 
   };
   return (
     <Dialog open={open} onClose={() => !busy && onClose()} title="Export image"
-      description={serverExport ? "Renders your edit at full resolution on FORMA servers, developed from the original RAW." : "Renders your edit at full resolution."}
+      description={useServer ? (preferServer ? "Renders your edit at full resolution on FORMA servers, developed from the original RAW." : "Renders your edit at full resolution on FORMA servers.") : "Renders your edit at full resolution."}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} onClick={go}>Export</Button></>}>
       <div className="space-y-3">
         <Field label="Format">{(p) => (
@@ -434,11 +444,13 @@ function ExportDialog({ open, onClose, sourceName, render, onDone, serverExport 
             <option value="image/jpeg">JPEG (sRGB)</option>
             <option value="image/png">PNG (8-bit, lossless)</option>
             <option value="image/webp">WebP</option>
+            {serverExport && <option value="png16">PNG · 16-bit</option>}
+            {serverExport && <option value="tiff16">TIFF · 16-bit</option>}
           </Select>
         )}</Field>
-        {format !== "image/png" && <Slider label="Quality" min={50} max={100} defaultValue={92} value={quality} onChange={setQuality} />}
+        {(format === "image/jpeg" || format === "image/webp") && <Slider label="Quality" min={50} max={100} defaultValue={92} value={quality} onChange={setQuality} />}
         <p className="text-caption text-text-secondary">File name: <span className="font-mono">{name}</span></p>
-        <p className="text-caption text-text-muted">Exports are 8-bit sRGB. 16-bit and print colour-profile export are planned (see the capability matrix).</p>
+        <p className="text-caption text-text-muted">{deep ? "16-bit sRGB, rendered end to end at 16 bits per channel (RAW keeps its development's precision)." : "8-bit sRGB. Choose PNG or TIFF · 16-bit for grading headroom."}</p>
         {err && <p className={cn("text-body-sm text-danger")} role="alert">{err}</p>}
       </div>
     </Dialog>

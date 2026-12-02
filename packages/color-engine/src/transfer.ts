@@ -14,7 +14,9 @@ export const SRGB8_TO_LINEAR: Float32Array = (() => {
   return t;
 })();
 
-const ENC_SIZE = 4096;
+// 16384 intervals: interpolation error well below one 16-bit code value in the
+// smooth region (measured in image-engine tests), so 16-bit output is meaningful.
+const ENC_SIZE = 16384;
 const LINEAR_TO_SRGB_TABLE: Float32Array = (() => {
   const t = new Float32Array(ENC_SIZE + 1);
   for (let i = 0; i <= ENC_SIZE; i++) t[i] = linearToSrgb(i / ENC_SIZE);
@@ -29,6 +31,16 @@ export function linearToSrgbFast(v: number): number {
   const i = x | 0;
   const f = x - i;
   return LINEAR_TO_SRGB_TABLE[i]! * (1 - f) + LINEAR_TO_SRGB_TABLE[i + 1]! * f;
+}
+
+let SRGB16: Float32Array | null = null;
+/** 16-bit sRGB code value → linear float (built on first use, 256 KB). */
+export function srgb16ToLinearTable(): Float32Array {
+  if (!SRGB16) {
+    SRGB16 = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) SRGB16[i] = srgbToLinear(i / 65535);
+  }
+  return SRGB16;
 }
 
 /** Rec.709 luma coefficients (applied to gamma-encoded R'G'B' → Y'). */

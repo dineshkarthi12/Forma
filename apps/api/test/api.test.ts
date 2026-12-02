@@ -283,6 +283,10 @@ describe("exports and AI jobs", () => {
     expect(row).toMatchObject({ assetId: png.complete!.body.id, fileName: "shot-edit.png", params: { quality: 92, maxEdge: 0 } });
     await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: lut.complete!.body.id }).expect(400);
     await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: "nope" }).expect(404);
+    const tif = await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: png.complete!.body.id, format: "tiff" }).expect(201);
+    expect((await prisma.exportJob.findUniqueOrThrow({ where: { id: tif.body.id } })).params).toMatchObject({ bitDepth: 16 });
+    const bad = await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: png.complete!.body.id, format: "jpeg", bitDepth: 16 }).expect(400);
+    expect(bad.body.error.message).toMatch(/16-bit export is available for PNG and TIFF/);
   });
 
   it("reports unconfigured providers honestly and labels demo jobs", async () => {

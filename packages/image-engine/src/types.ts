@@ -1,5 +1,12 @@
 import type { ColorGrade, CurvePoint } from "@forma/color-engine";
 
+/** 16-bit sRGB RGBA (0–65535), row-major. Used for high-bit-depth export. */
+export interface RgbaImage16 {
+  width: number;
+  height: number;
+  data: Uint16Array;
+}
+
 export interface RgbaImage {
   width: number;
   height: number;

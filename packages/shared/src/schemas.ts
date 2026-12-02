@@ -240,13 +240,18 @@ export const createExportInput = z.object({
 export type CreateExportInput = z.infer<typeof createExportInput>;
 
 /** Full-resolution render of a photo's saved edit (server-side, same engine as the editors). */
-export const createPhotoExportInput = z.object({
-  assetId: id,
-  format: z.enum(["jpeg", "png", "webp"]).default("jpeg"),
-  quality: z.number().int().min(50).max(100).default(92),
-  /** Optional long-edge limit in pixels (0 = original size). */
-  maxEdge: z.number().int().min(0).max(20000).default(0),
-});
+export const createPhotoExportInput = z
+  .object({
+    assetId: id,
+    format: z.enum(["jpeg", "png", "webp", "tiff"]).default("jpeg"),
+    quality: z.number().int().min(50).max(100).default(92),
+    /** 16-bit is available for PNG and TIFF (TIFF is always 16-bit). */
+    bitDepth: z.union([z.literal(8), z.literal(16)]).default(8),
+    /** Optional long-edge limit in pixels (0 = original size). */
+    maxEdge: z.number().int().min(0).max(20000).default(0),
+  })
+  .transform((v) => (v.format === "tiff" ? { ...v, bitDepth: 16 as const } : v))
+  .refine((v) => v.bitDepth === 8 || v.format === "png" || v.format === "tiff", { message: "16-bit export is available for PNG and TIFF", path: ["bitDepth"] });
 export type CreatePhotoExportInput = z.infer<typeof createPhotoExportInput>;
 
 export interface ExportJobDto {

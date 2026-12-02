@@ -84,4 +84,22 @@ describe.skipIf(!rawDevelopAvailable())("RAW development (LibRaw)", () => {
     const o = (40 + 80 * 240) * decoded.info.channels;
     expect(Math.max(decoded.data[o]!, decoded.data[o + 1]!, decoded.data[o + 2]!) - Math.min(decoded.data[o]!, decoded.data[o + 1]!, decoded.data[o + 2]!)).toBeLessThanOrEqual(1); // saturation −100 applied to the developed RAW
   });
+
+  it("exports a 16-bit TIFF straight from the 16-bit development", async () => {
+    const a = await prisma.mediaAsset.findFirstOrThrow({ where: { name: "scene.dng", workspaceId: wid } });
+    const p = await prisma.project.findFirstOrThrow({ where: { name: "Raw", workspaceId: wid } });
+    await prisma.projectVersion.update({ where: { projectId_number: { projectId: p.id, number: 1 } }, data: { document: { schema: 1, photos: {}, activePhotoId: null, timeline: null } } });
+    const job = await prisma.exportJob.create({ data: { workspaceId: wid, projectId: p.id, userId: uid, preset: "photo-tiff", fileName: "scene-edit.tif", version: 1, assetId: a.id, params: { bitDepth: 16 } } });
+    await processPhotoExport(ctx, job.id);
+    const out = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(out.status).toBe("SUCCEEDED");
+    const chunks: Buffer[] = [];
+    for await (const c of (await storage.get(out.outputKey!)).body) chunks.push(c as Buffer);
+    const file = join(root, "out16.tif");
+    (await import("node:fs")).writeFileSync(file, Buffer.concat(chunks));
+    expect((await sharp(file).metadata()).depth).toBe("ushort");
+    const raw = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb48le", "pipe:1"]);
+    const at = (x: number, y: number) => [0, 1, 2].map((c) => raw.readUInt16LE(((y * 240 + x) * 3 + c) * 2));
+    near(at(120, 80), [30230, 30230, 30230], 40); // sRGB(0.18) in 16-bit = 30230; 8-bit could only say 117×257 = 30069
+  });
 });

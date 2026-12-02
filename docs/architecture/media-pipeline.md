@@ -22,8 +22,12 @@ The PPM output is parsed directly and encoded to sRGB in our code, so no tool
 in between applies colour management. Previews come from this development;
 photo exports develop the RAW again at full resolution. Editing in the
 browser uses the 2560 px developed preview. If LibRaw is missing, the
-embedded camera JPEG is used and labelled. The engine currently works in
-8-bit sRGB after development; a 16-bit path is planned.
+embedded camera JPEG is used and labelled.
+
+**Bit depth:** editing previews are 8-bit. `renderPhoto16` runs the same
+pipeline on 16-bit data (transfer and tone tables sized for 16-bit precision)
+for PNG/TIFF 16-bit exports, which the media worker encodes with exact
+in-house encoders. RAW exports feed the linear 16-bit development straight in.
 
 ## Video (FORMA Video)
 

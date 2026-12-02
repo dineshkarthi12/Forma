@@ -55,12 +55,12 @@ export class ExportsController {
     if (!asset) throw notFound("Photo");
     if (asset.kind !== "IMAGE" && asset.kind !== "RAW") throw new ApiError("VALIDATION_FAILED", "Only photos can be exported this way");
     if (asset.kind === "RAW" && !asset.previewKey) throw new ApiError("CONFLICT", "This RAW file has no preview to render yet");
-    const ext = input.format === "jpeg" ? "jpg" : input.format;
+    const ext = input.format === "jpeg" ? "jpg" : input.format === "tiff" ? "tif" : input.format;
     const job = await this.prisma.exportJob.create({
       data: {
         workspaceId: project.workspaceId, projectId: pid, userId: user.id, preset: `photo-${input.format}`, version: project.headVersion,
         fileName: `${asset.name.replace(/\.[^.]+$/, "").replace(/[^\w .-]+/g, "_").slice(0, 120)}-edit.${ext}`,
-        assetId: asset.id, params: { quality: input.quality, maxEdge: input.maxEdge },
+        assetId: asset.id, params: { quality: input.quality, maxEdge: input.maxEdge, bitDepth: input.bitDepth },
       },
     });
     await this.queues.enqueueRender({ exportJobId: job.id });

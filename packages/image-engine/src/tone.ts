@@ -1,10 +1,10 @@
 import {
-  SRGB8_TO_LINEAR, bakeCurve, clamp01, compileGrade, isIdentityCurve, linearToSrgbFast, rgbToHslInto, hslToRgbInto,
+  SRGB8_TO_LINEAR, srgb16ToLinearTable, bakeCurve, clamp01, compileGrade, isIdentityCurve, linearToSrgbFast, rgbToHslInto, hslToRgbInto,
   sampleBaked, whiteBalanceGains, type Lut,
 } from "@forma/color-engine";
 import { HSL_BANDS, HSL_BAND_HUES, type PhotoEdit } from "./types";
 
-const LUT_N = 4096;
+const LUT_N = 16384;
 
 /**
  * Builds the global luminance tone map (contrast, highlights, shadows,
@@ -79,8 +79,8 @@ function bandWeights(hueDeg: number): Float32Array {
 const BAND_TABLE: Float32Array[] = Array.from({ length: 360 }, (_, h) => bandWeights(h));
 
 export interface ToneProgram {
-  /** Processes an 8-bit RGBA buffer into gamma-encoded Float32 RGB (3 floats/pixel). */
-  run(src: Uint8ClampedArray, width: number, height: number): Float32Array;
+  /** Processes an 8- or 16-bit RGBA buffer into gamma-encoded Float32 RGB (3 floats/pixel). */
+  run(src: Uint8ClampedArray | Uint16Array, width: number, height: number): Float32Array;
   /**
    * The same pipeline split around the (position-dependent) vignette, for GPU
    * renderers that bake each half into a 3D LUT:
@@ -114,10 +114,10 @@ export function compileTone(edit: PhotoEdit, lut?: Lut | null): ToneProgram {
   const toneIdentity = b.contrast === 0 && b.highlights === 0 && b.shadows === 0 && b.whites === 0 && b.blacks === 0;
   const toneLut = toneIdentity ? null : buildToneLut(b);
   const curves = edit.toneCurve;
-  const cm = isIdentityCurve(curves.master) ? null : bakeCurve(curves.master);
-  const cr = isIdentityCurve(curves.r) ? null : bakeCurve(curves.r);
-  const cg = isIdentityCurve(curves.g) ? null : bakeCurve(curves.g);
-  const cb = isIdentityCurve(curves.b) ? null : bakeCurve(curves.b);
+  const cm = isIdentityCurve(curves.master) ? null : bakeCurve(curves.master, 4096);
+  const cr = isIdentityCurve(curves.r) ? null : bakeCurve(curves.r, 4096);
+  const cg = isIdentityCurve(curves.g) ? null : bakeCurve(curves.g, 4096);
+  const cb = isIdentityCurve(curves.b) ? null : bakeCurve(curves.b, 4096);
   const hslAdj = HSL_BANDS.map((band) => edit.hsl[band]);
   const hslActive = hslAdj.some((a) => a.hue !== 0 || a.saturation !== 0 || a.luminance !== 0);
   // Per-degree combined band adjustment: [hue shift (turns), sat multiplier, lum offset].
@@ -220,11 +220,12 @@ export function compileTone(edit: PhotoEdit, lut?: Lut | null): ToneProgram {
       const out = new Float32Array(n * 3);
       const hw = width / 2, hh = height / 2;
       const invDiag = 1 / Math.sqrt(hw * hw + hh * hh);
+      const decode = src instanceof Uint16Array ? srgb16ToLinearTable() : SRGB8_TO_LINEAR;
       for (let p = 0; p < n; p++) {
         const i = p * 4, o = p * 3;
-        out[o] = SRGB8_TO_LINEAR[src[i]!]!;
-        out[o + 1] = SRGB8_TO_LINEAR[src[i + 1]!]!;
-        out[o + 2] = SRGB8_TO_LINEAR[src[i + 2]!]!;
+        out[o] = decode[src[i]!]!;
+        out[o + 1] = decode[src[i + 1]!]!;
+        out[o + 2] = decode[src[i + 2]!]!;
         pre(out, o);
         // vignette (linear light, multiplicative = physically plausible)
         if (vig !== 0) {
