@@ -8,3 +8,4 @@ export * from "./auto";
 export * from "./presets";
 export * from "./linear";
 export * from "./layers";
+export * from "./retouch";

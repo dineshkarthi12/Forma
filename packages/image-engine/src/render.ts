@@ -1,6 +1,7 @@
 import type { Lut } from "@forma/color-engine";
 import { renderGeometry } from "./geometry";
 import { applyLayers } from "./layers";
+import { applyRetouch } from "./retouch";
 import { applyDetail } from "./spatial";
 import { compileTone } from "./tone";
 import type { PhotoEdit, RgbaImage, RgbaImage16 } from "./types";
@@ -25,7 +26,7 @@ export interface RenderOptions {
  */
 export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions = {}): RgbaImage {
   const scale = opts.scale ?? 1;
-  const geo = renderGeometry(src, edit.geometry, scale);
+  const geo = renderGeometry(applyRetouch(src, edit.retouch ?? []), edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
   applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);
@@ -46,7 +47,7 @@ export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions
  */
 export function renderPhoto16(src: RgbaImage16, edit: PhotoEdit, opts: RenderOptions = {}): RgbaImage16 {
   const scale = opts.scale ?? 1;
-  const geo = renderGeometry(src, edit.geometry, scale);
+  const geo = renderGeometry(applyRetouch(src, edit.retouch ?? []), edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
   applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);

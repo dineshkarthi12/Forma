@@ -76,6 +76,24 @@ export interface PhotoEdit {
   lutAssetId: string | null;
   /** Masked adjustment / fill layers, bottom to top, applied after the global pipeline. */
   layers: PhotoLayer[];
+  /** Spot healing / cloning, applied to source pixels before everything else. */
+  retouch: RetouchSpot[];
+}
+
+/** A circular heal or clone spot. Positions in source coordinates (0–1), radius in short-edge units. */
+export interface RetouchSpot {
+  id: string;
+  mode: "heal" | "clone";
+  /** Target centre (the area being fixed). */
+  x: number;
+  y: number;
+  /** Sample centre (where pixels are taken from). */
+  sx: number;
+  sy: number;
+  radius: number;
+  /** 0 = hard edge … 1 = fully soft. */
+  feather: number;
+  opacity: number;
 }
 
 export const BLEND_MODES = ["normal", "multiply", "screen", "overlay", "softLight", "color", "luminosity"] as const;

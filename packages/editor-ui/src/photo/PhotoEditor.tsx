@@ -1,8 +1,8 @@
 import { channelStats, matchShot, NEUTRAL_GRADE, parseCube } from "@forma/color-engine";
-import { autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
+import { applyRetouch, autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
-import { Columns2, Crop, Download, Layers, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Columns2, Crop, Download, Layers, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ColorPanel } from "../color/ColorPanel";
 import { Scopes } from "../color/Scopes";
@@ -12,6 +12,7 @@ import { encodeImage } from "./decode";
 import { Histogram } from "./Histogram";
 import { LayersPanel } from "./LayersPanel";
 import { MaskOverlay, type BrushSettings } from "./MaskOverlay";
+import { RetouchOverlay, RetouchPanel, type RetouchSettings } from "./RetouchTool";
 import { GpuPhotoRenderer } from "./gpu-renderer";
 import { RenderClient, type Rendered, type WorkerFactory } from "./render-client";
 
@@ -41,7 +42,7 @@ export interface PhotoEditorProps {
   references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
 
-type Tool = "adjust" | "crop" | "layers";
+type Tool = "adjust" | "crop" | "layers" | "heal";
 const ASPECTS: Array<{ id: string; label: string; ratio: number | null }> = [
   { id: "free", label: "Free", ratio: null },
   { id: "original", label: "Original", ratio: -1 },
@@ -75,6 +76,8 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const [layerId, setLayerId] = useState<string | null>(null);
   const [brush, setBrush] = useState<BrushSettings>({ mode: "off", size: 0.06, feather: 0.6, flow: 1 });
   const [showMask, setShowMask] = useState(false);
+  const [spotId, setSpotId] = useState<string | null>(null);
+  const [retouch, setRetouch] = useState<RetouchSettings>({ mode: "heal", radius: 0.03, feather: 0.5, opacity: 1 });
   const [aspect, setAspect] = useState("free");
   const [curveCh, setCurveCh] = useState<"master" | "r" | "g" | "b">("master");
   const [hslMode, setHslMode] = useState<"hue" | "saturation" | "luminance">("saturation");
@@ -101,7 +104,10 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   // GPU preview (WebGL2) for instant feedback while dragging; null = unavailable.
   const gpuDevice = useMemo(() => GpuPhotoRenderer.create(), []);
   const proxy = useMemo(() => downscale(source, 1600), [source]);
-  useEffect(() => gpuDevice?.setSource(proxy), [gpuDevice, proxy]);
+  // Heal/clone spots are source-pixel edits: the GPU previews from the retouched proxy.
+  const retouchKey = JSON.stringify(current.retouch);
+  const gpuSource = useMemo(() => applyRetouch(proxy, current.retouch), [proxy, retouchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => gpuDevice?.setSource(gpuSource), [gpuDevice, gpuSource]);
   // Layers (masks, blend modes) render on the CPU only: the GPU preview steps aside while any are visible.
   const hasLayers = current.layers.some((l) => l.visible);
   const gpu = hasLayers ? null : gpuDevice;
@@ -216,6 +222,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         <div className="mx-1 h-5 w-px bg-border" />
         <IconButton label="Adjust" active={tool === "adjust"} onClick={() => setTool("adjust")}><Sparkles size={16} /></IconButton>
         <IconButton label="Crop & rotate (C)" active={tool === "crop"} onClick={() => setTool(tool === "crop" ? "adjust" : "crop")}><Crop size={16} /></IconButton>
+        <IconButton label="Heal & clone" active={tool === "heal"} onClick={() => setTool(tool === "heal" ? "adjust" : "heal")}><Bandage size={16} /></IconButton>
         <IconButton label="Layers & masks" active={tool === "layers"} onClick={() => setTool(tool === "layers" ? "adjust" : "layers")}><Layers size={16} /></IconButton>
         <IconButton label="Before / after (\)" active={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={16} /></IconButton>
         <div className="mx-1 h-5 w-px bg-border" />
@@ -240,7 +247,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
             <div key={g} className="px-2 pt-2">
               <p className="px-1 pb-1 text-caption text-text-muted">{g}</p>
               {BUILT_IN_PRESETS.filter((p) => p.group === g).map((p) => (
-                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, layers: current.layers, ...p.patch })}
+                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, layers: current.layers, retouch: current.retouch, ...p.patch })}
                   className="block w-full rounded-sm px-2 py-1.5 text-left text-body-sm text-text hover:bg-surface2 focus-visible:outline-none focus-visible:shadow-focus">
                   {p.name}
                 </button>
@@ -262,6 +269,10 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                   return a.ratio === null ? null : a.ratio === -1 ? oriented.width / oriented.height : a.ratio;
                 })()} frameAspect={oriented.width / oriented.height}
                   onChange={(crop) => live({ geometry: { crop } })} onCommit={(crop) => commit("Crop", { geometry: { crop } }, "crop")} />
+              )}
+              {tool === "heal" && rendered && !compare && (
+                <RetouchOverlay spots={current.retouch} selectedId={spotId} onSelect={setSpotId} geometry={current.geometry} srcW={source.width} srcH={source.height}
+                  sampleImage={proxy} settings={retouch} onLive={(spots) => live({ retouch: spots })} onCommit={(label, spots) => commit(label, { retouch: spots })} />
               )}
               {tool === "layers" && rendered && !compare && (() => {
                 const sel = current.layers.find((l) => l.id === layerId);
@@ -306,6 +317,9 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 <Button size="sm" variant="primary" className="w-full" onClick={() => setTool("adjust")}>Done</Button>
               </div>
             </PanelSection>
+          ) : tool === "heal" ? (
+            <RetouchPanel spots={current.retouch} selectedId={spotId} onSelect={setSpotId} settings={retouch} onSettings={setRetouch}
+              onCommit={(label, spots, key) => commit(label, { retouch: spots }, key)} />
           ) : tool === "layers" ? (
             <LayersPanel layers={current.layers} selectedId={layerId} onSelect={setLayerId}
               onLive={(layers) => live({ layers })} onCommit={(label, layers, key) => commit(label, { layers }, key)}

@@ -20,3 +20,11 @@ pre-installed one, set `PW_CHROMIUM_PATH`.
 
 Not yet automated: device tests for mobile (Detox/Maestro planned), visual
 regression, load tests.
+
+### Running the full web E2E suite
+
+Every spec signs up a fresh user, and the API limits sign-in/sign-up to
+`AUTH_RATE_LIMIT_PER_MIN` (default 10 per minute per IP — brute-force
+protection). Start the API under test with a higher limit, e.g.
+`AUTH_RATE_LIMIT_PER_MIN=200 pnpm --filter @forma/api start`, or the later
+specs fail at sign-up. Never raise it in production.

@@ -184,6 +184,22 @@ describe("photo export", () => {
     }
   });
 
+  it("applies heal spots in server exports", async () => {
+    const png = await sharp({ create: { width: 400, height: 300, channels: 3, background: { r: 140, g: 140, b: 140 } } })
+      .composite([{ input: await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 20, g: 20, b: 20 } } }).png().toBuffer(), left: 192, top: 142 }])
+      .png().toBuffer();
+    const a = await addAsset("spot.png", "IMAGE", "image/png", png);
+    const p = await prisma.project.create({ data: { workspaceId, name: "Retouched", kind: "PHOTO", createdById: userId, headVersion: 1 } });
+    const { defaultPhotoEdit, patchPhotoEdit } = await import("@forma/image-engine");
+    const edit = patchPhotoEdit(defaultPhotoEdit(), { retouch: [{ id: "r1", mode: "heal", x: 0.5, y: 0.5, sx: 0.25, sy: 0.5, radius: 0.06, feather: 0.3, opacity: 1 }] });
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: { [a.id]: { assetId: a.id, edit, modifiedAt: 1 } }, activePhotoId: a.id, timeline: null } as object, client: "web", authorId: userId } });
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "spot.png", version: 1, assetId: a.id } });
+    await processPhotoExport(ctx, job.id);
+    const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    const { data, info } = await sharp(await streamToBuffer((await storage.get(done.outputKey!)).body)).raw().toBuffer({ resolveWithObject: true });
+    expect(Math.abs(data[(150 * info.width + 200) * info.channels]! - 140)).toBeLessThanOrEqual(3); // blemish healed
+  });
+
   it("fails cleanly for missing photos", async () => {
     const p = await prisma.project.findFirstOrThrow({ where: { name: "Stills" } });
     const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "x.png", version: 1, assetId: "missing" } });

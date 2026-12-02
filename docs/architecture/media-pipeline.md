@@ -33,6 +33,14 @@ ports dcraw's `gamma_curve` constants and inverts that curve exactly, then the
 shared `linearToSrgb8` encoder (image-engine) produces the editing source — the
 same encoder the server uses.
 
+**Retouch (heal/clone):** the first stage, on source pixels
+(`image-engine/src/retouch.ts`). Spots apply in order on a copy of the source
+(cached per source + spot list). Clone blends the sampled patch with a feathered
+edge; heal adds a smooth correction field — the target−sample difference on the
+patch border, interpolated inside by solving Laplace's equation with SOR on a
+≤65² grid and upsampled — so texture comes from the sample and tone from the
+surroundings. Geometry, tone and layers then run on the retouched pixels.
+
 **Layers:** after the global pipeline (tone → grade → detail), visible layers
 apply bottom to top on the float RGB buffer (`image-engine/src/layers.ts`).
 Each layer computes a per-pixel mask — shape (whole/linear/radial) plus ordered
