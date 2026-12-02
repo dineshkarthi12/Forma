@@ -1,5 +1,5 @@
 import * as ImagePicker from "expo-image-picker";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { MediaGrid } from "@/components/MediaGrid";
@@ -63,8 +63,10 @@ export default function ProjectScreen() {
             {!u.done && !u.error ? <View style={{ height: 4, backgroundColor: c.surface2, borderRadius: 2, marginTop: 4 }}><View style={{ height: 4, borderRadius: 2, backgroundColor: c.brand2, width: `${u.fraction * 100}%` }} /></View> : null}
           </View>
         ))}
-        {media.data && media.data.items.length === 0 ? <Empty title="No media in this project" body="Add photos or video from this device. Uploads resume if your connection drops." /> : <MediaGrid items={media.data?.items ?? []} />}
-        <Text style={[t.text.caption, { color: c.textSecondary }]}>Photo and video editing on mobile arrives in Milestone 12. Edit on web or desktop today.</Text>
+        {media.data && media.data.items.length === 0 ? <Empty title="No media in this project" body="Add photos or video from this device. Uploads resume if your connection drops." /> : <MediaGrid items={media.data?.items ?? []} onOpen={(a) => {
+          if ((a.kind === "IMAGE" || a.kind === "RAW") && a.status === "READY") router.push({ pathname: "/photo/[id]", params: { id: a.id, project: id } });
+        }} />}
+        <Text style={[t.text.caption, { color: c.textSecondary }]}>Tap a photo to edit it. Video editing on mobile is not available yet — use web or desktop.</Text>
       </ScrollView>
     </Screen>
   );

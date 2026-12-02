@@ -14,7 +14,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | EXIF metadata (camera, lens, ISO, aperture, shutter, date), orientation | ✅ (S) | ⬜ | ✅ (S) | media-worker `extracts EXIF, honours orientation` |
 | Camera RAW | 🟡 | ⬜ | 🟡 | Embedded JPEG preview only (labelled "RAW · preview"); no demosaic — LibRaw adapter planned (M8) |
 | HEIC | ⛔ server decode | ⬜ | upload only | sharp prebuilt lacks HEVC; asset marked FAILED with reason |
-| White balance, exposure (+ highlight shoulder), contrast, highlights, shadows, whites, blacks | ✅ | ✅ | ⬜ (M12) | image-engine tests; web/desktop E2E |
+| White balance, exposure (+ highlight shoulder), contrast, highlights, shadows, whites, blacks | ✅ | ✅ | 🟡 | image-engine tests; web/desktop E2E; mobile: same engine on a 720 px proxy, bundled — not run on a device |
 | Tone curves RGB/R/G/B (monotone) | ✅ | ✅ | ⬜ | color-engine `curves`; image-engine |
 | HSL 8-band mixer, vibrance, saturation | ✅ | ✅ | ⬜ | image-engine `HSL red saturation…` |
 | Sharpening, luminance + colour NR, vignette | ✅ | ✅ | ⬜ | image-engine `detail` |
@@ -22,7 +22,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Presets, auto tone, before/after, undo/redo | ✅ | ✅ | ⬜ | editor-core History; web E2E undo/redo |
 | Live histogram from rendered pixels | ✅ | ✅ | ⬜ | color-engine `scopes` |
 | Non-destructive edits saved to project versions | ✅ | ✅ (.forma) | ⬜ | web E2E reload persists; desktop E2E save |
-| Full-res export JPEG/PNG/WebP (8-bit sRGB) | ✅ | ✅ | ⬜ | web E2E checks SOF dimensions; desktop E2E |
+| Full-res export JPEG/PNG/WebP (8-bit sRGB) | ✅ | ✅ | 🟡 server | web E2E checks SOF dimensions; desktop E2E; server photo-export job (worker test: orientation + exposure verified) used by mobile |
 | Layers, masks, blend modes, healing/clone, text, shapes | ⬜ | ⬜ | ⬜ | M8+ |
 | 16-bit / print colour profiles export | ⬜ | ⬜ | ⬜ | M8 |
 | GPU (WebGL2) live preview | ✅ | ✅ | ⬜ | Pipeline baked into two 3D LUTs around the vignette + per-pixel geometry; golden test vs CPU (mean ≤ 0.5, p99 ≤ 4 codes, identity exact); E2E drag test. CPU worker stays authoritative (detail, scopes, export) |
@@ -86,7 +86,8 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Web app | ✅ | Playwright journeys (photo, video, auth) |
 | Desktop: secure IPC, local import, .forma save/open, autosave + crash recovery, menus, local render | ✅ Linux/Xvfb | Electron E2E; Windows/macOS packaging configured, **not built/signed here** |
 | Mobile: onboarding, auth, tabs, projects, media, native picker/camera, resumable upload | 🟡 | tsc + unit test + Metro/Hermes bundles for Android & iOS. **Not run on a device/simulator** in this environment |
-| Mobile photo/video editing, offline queue UI | ⬜ | M12 (SyncQueue engine exists and is tested) |
+| Mobile photo editing (light, colour, detail, crop/rotate/straighten, presets, hold-to-compare, undo, autosave with merge, server export) | 🟡 | Typecheck + Android/iOS Hermes bundles. **Not run on a device**; on-device render speed unmeasured |
+| Mobile video editing, offline queue UI | ⬜ | SyncQueue engine exists and is tested |
 
 ## Performance (measured, CPU, Node 22, 4 vCPU)
 

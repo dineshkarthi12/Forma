@@ -13,7 +13,7 @@ const { getPrisma } = await import("@forma/database");
 const { FileSystemStorage } = await import("@forma/storage");
 const { createTimeline, addClip, createClip } = await import("@forma/video-engine");
 const { probe } = await import("@forma/video-engine/node");
-const { processMedia, processRender } = await import("../src/processors");
+const { processMedia, processRender, processPhotoExport } = await import("../src/processors");
 const sharp = (await import("sharp")).default;
 
 const prisma = getPrisma();
@@ -138,6 +138,34 @@ describe("cloud render", () => {
     const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "h264-720p", fileName: "X.mp4", version: 1, status: "CANCELLED" } });
     await processRender(ctx, job.id);
     expect((await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe("CANCELLED");
+  });
+});
+
+describe("photo export", () => {
+  it("renders the saved edit at full resolution, honouring orientation", async () => {
+    const jpeg = await sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 90, g: 90, b: 90 } } }).jpeg({ quality: 95 }).withMetadata({ orientation: 6 }).toBuffer();
+    const a = await addAsset("portrait.jpg", "IMAGE", "image/jpeg", jpeg);
+    const p = await prisma.project.create({ data: { workspaceId, name: "Stills", kind: "PHOTO", createdById: userId, headVersion: 1 } });
+    const { defaultPhotoEdit, patchPhotoEdit } = await import("@forma/image-engine");
+    const edit = patchPhotoEdit(defaultPhotoEdit(), { basic: { exposure: 1 } });
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: { [a.id]: { assetId: a.id, edit, modifiedAt: 1 } }, activePhotoId: a.id, timeline: null } as object, client: "mobile", authorId: userId } });
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-jpeg", fileName: "portrait-edit.jpg", version: 1, assetId: a.id, params: { quality: 90 } } });
+    await processPhotoExport(ctx, job.id);
+    const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    expect(done.status).toBe("SUCCEEDED");
+    const out = await streamToBuffer((await storage.get(done.outputKey!)).body);
+    const meta = await sharp(out).metadata();
+    expect([meta.format, meta.width, meta.height]).toEqual(["jpeg", 800, 1200]); // EXIF rotation applied
+    const { data } = await sharp(out).raw().toBuffer({ resolveWithObject: true });
+    expect(data[0]!).toBeGreaterThan(115); // +1 EV: 90 → ~125 in sRGB
+    expect(published.some((e) => e.type === "export.updated" && e.status === "SUCCEEDED")).toBe(true);
+  });
+
+  it("fails cleanly for missing photos", async () => {
+    const p = await prisma.project.findFirstOrThrow({ where: { name: "Stills" } });
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "x.png", version: 1, assetId: "missing" } });
+    await expect(processPhotoExport(ctx, job.id)).rejects.toThrow(/no longer exists/);
+    expect((await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe("FAILED");
   });
 });
 

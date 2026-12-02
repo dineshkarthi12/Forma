@@ -17,7 +17,7 @@ capability: [capability-matrix.md](capability-matrix.md).
 | 9 | Colour & motion | 🟡 | Colour ✅ (workspace, scopes, shot match, clip grades in preview + render). Motion: keyframes done; graph editor, shapes, masks, tracking pending |
 | 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
 | 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge, realtime WebSockets done; invite email delivery and presence pending |
-| 12 | Mobile creative workflows | ⬜ | |
+| 12 | Mobile creative workflows | 🟡 | Photo editor on device proxy + server full-res export; realtime updates. Device testing, video editing, offline queue UI pending |
 | 13 | Release readiness | 🟡 | CI workflow, Docker Compose added; signing, store builds, monitoring pending |
 
 ## Ordering decision

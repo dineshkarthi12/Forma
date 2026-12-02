@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Inject, Param, Post } from "@nestjs/common";
-import { createExportInput } from "@forma/shared";
+import { createExportInput, createPhotoExportInput } from "@forma/shared";
 import { EXPORT_PRESETS } from "@forma/video-engine";
 import type { StorageAdapter } from "@forma/storage";
 import { AccessService } from "../../common/access.service";
@@ -42,6 +42,28 @@ export class ExportsController {
     });
     await this.queues.enqueueRender({ exportJobId: job.id });
     await this.activity.log(project.workspaceId, user.id, "export.queued", "export", job.id, { preset: input.preset });
+    this.activity.emit({ type: "export.updated", workspaceId: project.workspaceId, exportJobId: job.id, projectId: pid, status: job.status, progress: 0 });
+    return exportDto(job, this.sign());
+  }
+
+  /** Queues a full-resolution render of a photo's saved edit (used by mobile; available to all clients). */
+  @Post("projects/:pid/photo-exports")
+  async createPhoto(@CurrentUser() user: AuthUser, @Param("pid") pid: string, @Body() body: unknown) {
+    const input = parse(createPhotoExportInput, body);
+    const { project } = await this.access.project(user.id, pid, "export.create");
+    const asset = await this.prisma.mediaAsset.findFirst({ where: { id: input.assetId, workspaceId: project.workspaceId, deletedAt: null } });
+    if (!asset) throw notFound("Photo");
+    if (asset.kind !== "IMAGE" && asset.kind !== "RAW") throw new ApiError("VALIDATION_FAILED", "Only photos can be exported this way");
+    if (asset.kind === "RAW" && !asset.previewKey) throw new ApiError("CONFLICT", "This RAW file has no preview to render yet");
+    const ext = input.format === "jpeg" ? "jpg" : input.format;
+    const job = await this.prisma.exportJob.create({
+      data: {
+        workspaceId: project.workspaceId, projectId: pid, userId: user.id, preset: `photo-${input.format}`, version: project.headVersion,
+        fileName: `${asset.name.replace(/\.[^.]+$/, "").replace(/[^\w .-]+/g, "_").slice(0, 120)}-edit.${ext}`,
+        assetId: asset.id, params: { quality: input.quality, maxEdge: input.maxEdge },
+      },
+    });
+    await this.queues.enqueueRender({ exportJobId: job.id });
     this.activity.emit({ type: "export.updated", workspaceId: project.workspaceId, exportJobId: job.id, projectId: pid, status: job.status, progress: 0 });
     return exportDto(job, this.sign());
   }

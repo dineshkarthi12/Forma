@@ -34,7 +34,11 @@
     "react-native-safe-area-context": "5.4.0",
     "react-native-screens": "~4.11.1",
     "react-native-svg": "15.11.2",
-    "query-string": "7.1.3"
+    "query-string": "7.1.3",
+    "@forma/image-engine": "workspace:*",
+    "@forma/color-engine": "workspace:*",
+    "@forma/project-core": "workspace:*",
+    "@shopify/react-native-skia": "v2.0.0-next.4"
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",

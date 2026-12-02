@@ -239,6 +239,16 @@ export const createExportInput = z.object({
 });
 export type CreateExportInput = z.infer<typeof createExportInput>;
 
+/** Full-resolution render of a photo's saved edit (server-side, same engine as the editors). */
+export const createPhotoExportInput = z.object({
+  assetId: id,
+  format: z.enum(["jpeg", "png", "webp"]).default("jpeg"),
+  quality: z.number().int().min(50).max(100).default(92),
+  /** Optional long-edge limit in pixels (0 = original size). */
+  maxEdge: z.number().int().min(0).max(20000).default(0),
+});
+export type CreatePhotoExportInput = z.infer<typeof createPhotoExportInput>;
+
 export interface ExportJobDto {
   id: string;
   projectId: string;

@@ -444,6 +444,9 @@ model ExportJob {
   preset      String
   fileName    String
   version     Int
+  /// Photo exports: the asset whose edit is rendered, and render params (format, quality, maxEdge).
+  assetId     String?
+  params      Json      @default("{}")
   status      JobStatus @default(QUEUED)
   progress    Float     @default(0)
   error       String?

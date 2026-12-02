@@ -1,6 +1,6 @@
 import { Worker, Queue } from "bullmq";
 import Redis from "ioredis";
-import { contextFromEnv, processMedia, processRender, redisPublisher } from "./processors";
+import { contextFromEnv, processMedia, processPhotoExport, processRender, redisPublisher } from "./processors";
 
 const url = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
 const connection = { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined };
@@ -13,7 +13,15 @@ ctx.enqueueMedia = async (assetId) => void (await mediaQueue.add("process", { as
 
 const media = new Worker("forma-media", (job) => processMedia(ctx, job.data.assetId as string), { connection, concurrency });
 // Renders are CPU-heavy: one at a time per worker process; scale out with more processes.
-const render = new Worker("forma-render", (job) => processRender(ctx, job.data.exportJobId as string), { connection, concurrency: 1 });
+const render = new Worker(
+  "forma-render",
+  async (job) => {
+    const id = job.data.exportJobId as string;
+    const row = await ctx.prisma.exportJob.findUnique({ where: { id }, select: { preset: true } });
+    return row?.preset.startsWith("photo-") ? processPhotoExport(ctx, id) : processRender(ctx, id);
+  },
+  { connection, concurrency: 1 },
+);
 
 for (const w of [media, render]) {
   w.on("completed", (job) => console.log(`[${w.name}] ${job.id} done`));

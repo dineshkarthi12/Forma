@@ -15,7 +15,7 @@ Request/response types: `packages/shared/src/schemas.ts`; typed client: `@forma/
 | Media | `GET /workspaces/:wid/media` · `GET/PATCH/DELETE /media/:id` · `GET /media/:id/download` · `GET /media/:id/waveform` · `GET/POST /workspaces/:wid/folders` · `GET/POST /workspaces/:wid/collections` · `POST /collections/:cid/items` |
 | Uploads | `POST /workspaces/:wid/uploads` · `GET /uploads/:id` · `PUT /uploads/:id/parts/:n` (octet-stream) · `POST /uploads/:id/complete` · `DELETE /uploads/:id` |
 | Files | `GET /files/*key?exp&sig[&dl]` (signed, Range-capable) |
-| Exports | `POST/GET /projects/:pid/exports` · `GET /exports/:id` · `POST /exports/:id/cancel` |
+| Exports | `POST/GET /projects/:pid/exports` · `POST /projects/:pid/photo-exports` (full-res render of a photo's saved edit) · `GET /exports/:id` · `POST /exports/:id/cancel` |
 | AI | `GET /ai/providers` · `GET /workspaces/:wid/ai/usage` · `GET/POST /workspaces/:wid/ai/jobs` · `GET /ai/jobs/:id` · `POST /ai/jobs/:id/decision` · `POST /ai/jobs/:id/retry` |
 | Collaboration | `GET/POST /projects/:pid/comments` · `PATCH/DELETE /comments/:id` · `GET/POST /projects/:pid/approvals` · `POST /projects/:pid/review-links` · `DELETE /review-links/:id` · `GET /review/:token` (public) |
 | Notifications | `GET /notifications` · `POST /notifications/:id/read` · `POST /notifications/read-all` |

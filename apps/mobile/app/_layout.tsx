@@ -19,6 +19,7 @@ function Root() {
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="project/[id]" options={{ title: "Project" }} />
+      <Stack.Screen name="photo/[id]" options={{ title: "Edit" }} />
     </Stack>
   );
 }

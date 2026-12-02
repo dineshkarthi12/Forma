@@ -119,6 +119,9 @@ export class FormaClient {
 
   // ── exports ───────────────────────────────────────────────────────
   createExport = (pid: string, input: Omit<CreateExportInput, "projectId">) => this.request<ExportJobDto>("POST", `/projects/${pid}/exports`, { body: input });
+  /** Full-resolution server render of a photo's saved edit. */
+  createPhotoExport = (pid: string, input: { assetId: string; format?: "jpeg" | "png" | "webp"; quality?: number; maxEdge?: number }) =>
+    this.request<ExportJobDto>("POST", `/projects/${pid}/photo-exports`, { body: input });
   exports = (pid: string) => this.request<ExportJobDto[]>("GET", `/projects/${pid}/exports`);
   exportJob = (id: string) => this.request<ExportJobDto & { warnings: string[] }>("GET", `/exports/${id}`);
   cancelExport = (id: string) => this.request<ExportJobDto>("POST", `/exports/${id}/cancel`);

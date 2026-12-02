@@ -272,6 +272,19 @@ describe("exports and AI jobs", () => {
     await request(http).post(`/exports/${job.body.id}/cancel`).set(auth(token)).expect(409);
   });
 
+  it("queues full-resolution photo exports only for photos", async () => {
+    const { token, workspaceId } = await signUp(app);
+    const p = await request(http).post(`/workspaces/${workspaceId}/projects`).set(auth(token)).send({ name: "Stills", kind: "PHOTO" }).expect(201);
+    const png = await upload(app, token, workspaceId, "shot.png", "image/png", makePng(64, 48), 256 * 1024, { projectId: p.body.id });
+    const lut = await upload(app, token, workspaceId, "look.cube", "application/octet-stream", Buffer.from("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n"));
+    const job = await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: png.complete!.body.id, format: "png" }).expect(201);
+    expect(job.body).toMatchObject({ preset: "photo-png", status: "QUEUED" });
+    const row = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.body.id } });
+    expect(row).toMatchObject({ assetId: png.complete!.body.id, fileName: "shot-edit.png", params: { quality: 92, maxEdge: 0 } });
+    await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: lut.complete!.body.id }).expect(400);
+    await request(http).post(`/projects/${p.body.id}/photo-exports`).set(auth(token)).send({ assetId: "nope" }).expect(404);
+  });
+
   it("reports unconfigured providers honestly and labels demo jobs", async () => {
     const { token, workspaceId } = await signUp(app);
     const providers = await request(http).get("/ai/providers").set(auth(token)).expect(200);
