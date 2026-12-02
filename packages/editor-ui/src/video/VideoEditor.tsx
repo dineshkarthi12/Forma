@@ -1,3 +1,4 @@
+import { NEUTRAL_GRADE, type ColorGrade } from "@forma/color-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { formatTimecode } from "@forma/shared";
 import { Badge, Button, IconButton, Input, PanelSection, Select, Slider, Switch, cn, useToast } from "@forma/ui";
@@ -7,6 +8,7 @@ import {
 } from "@forma/video-engine";
 import { Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
+import { ColorWheel } from "../color/ColorWheel";
 import { PreviewPlayer, type PlayableAsset } from "./PreviewPlayer";
 
 export interface VideoEditorProps {
@@ -245,6 +247,24 @@ function Inspector({ clip, frame, fps, apply, setLive, timeline }: {
           {prop("rotation", "Rotation", -180, 180, 0.5, 0)}
         </PanelSection>
       )}
+      {(clip.kind === "video" || clip.kind === "image") && (() => {
+        const g = clip.grade ?? NEUTRAL_GRADE;
+        const liveGrade = (next: ColorGrade) => { try { setLive(updateClip(timeline, clip.id, { grade: next })); } catch { /* locked */ } };
+        const wheel = (key: "lift" | "gamma" | "gain" | "offset", label: string, range: number) => (
+          <ColorWheel label={label} range={range} value={g[key]} onChange={(w) => liveGrade({ ...g, [key]: w })}
+            onCommit={(w) => apply(`Grade ${label}`, (t) => updateClip(t, clip.id, { grade: { ...g, [key]: w } }), `${clip.id}.grade.${key}`)} />
+        );
+        return (
+          <PanelSection title="Colour" defaultOpen={!!clip.grade}>
+            <div className="grid grid-cols-2 gap-x-1 gap-y-3">{wheel("lift", "Lift", 0.25)}{wheel("gamma", "Gamma", 0.25)}{wheel("gain", "Gain", 0.5)}{wheel("offset", "Offset", 0.25)}</div>
+            <Slider label="Saturation" min={0} max={2} step={0.01} defaultValue={1} value={g.saturation} format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => liveGrade({ ...g, saturation: v })} onCommit={(v) => apply("Grade saturation", (t) => updateClip(t, clip.id, { grade: { ...g, saturation: v } }), `${clip.id}.grade.sat`)} />
+            <Slider label="Contrast" min={-1} max={1} step={0.01} value={g.contrast} format={(v) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}`}
+              onChange={(v) => liveGrade({ ...g, contrast: v })} onCommit={(v) => apply("Grade contrast", (t) => updateClip(t, clip.id, { grade: { ...g, contrast: v } }), `${clip.id}.grade.contrast`)} />
+            {clip.grade && <Button size="xs" variant="ghost" className="mt-1" onClick={() => apply("Remove grade", (t) => updateClip(t, clip.id, { grade: null }))}>Remove grade</Button>}
+          </PanelSection>
+        );
+      })()}
       <PanelSection title="Fades & transitions">
         <Slider label="Fade in (frames)" min={0} max={Math.min(clip.duration, fps * 5)} value={clip.fadeIn} onChange={() => undefined} onCommit={(v) => upd("Fade in", { fadeIn: v })} />
         <Slider label="Fade out (frames)" min={0} max={Math.min(clip.duration, fps * 5)} value={clip.fadeOut} onChange={() => undefined} onCommit={(v) => upd("Fade out", { fadeOut: v })} />

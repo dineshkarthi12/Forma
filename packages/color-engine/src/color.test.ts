@@ -218,3 +218,28 @@ describe("normalizeGrade", () => {
     expect(normalizeGrade(undefined)).toEqual(NEUTRAL_GRADE);
   });
 });
+
+describe("bakeLut3D", () => {
+  it("reproduces a grade within LUT interpolation error", async () => {
+    const { bakeLut3D, compileGrade, applyLut, NEUTRAL_GRADE } = await import("./index");
+    const grade = { ...NEUTRAL_GRADE, gain: { r: 0.2, g: -0.05, b: -0.1, y: 0 }, lift: { r: 0, g: 0.03, b: 0.05, y: 0 }, contrast: 0.2, saturation: 1.2 };
+    const f = compileGrade(grade);
+    const lut = bakeLut3D(f, 65);
+    let maxErr = 0, sum = 0, n = 0;
+    for (let i = 0; i < 500; i++) {
+      const a = new Float32Array([Math.random(), Math.random(), Math.random()]);
+      const b = new Float32Array(a);
+      f(a, 0);
+      applyLut(lut, b, 0);
+      for (let c = 0; c < 3; c++) {
+        const e = Math.abs(Math.min(1, Math.max(0, a[c]!)) - b[c]!);
+        maxErr = Math.max(maxErr, e);
+        sum += e;
+        n++;
+      }
+    }
+    // Measured: 65³ → max ≈ 1.8, mean ≈ 0.02 8-bit code values.
+    expect(maxErr * 255).toBeLessThan(2.5);
+    expect((sum / n) * 255).toBeLessThan(0.1);
+  });
+});

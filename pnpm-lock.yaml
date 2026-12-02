@@ -536,7 +536,11 @@ importers:
         specifier: 19.0.0
         version: 19.0.0(react@19.0.0)
 
-  packages/video-engine: {}
+  packages/video-engine:
+    dependencies:
+      '@forma/color-engine':
+        specifier: workspace:*
+        version: link:../color-engine
 
 packages:
 

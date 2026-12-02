@@ -48,10 +48,12 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 
 | Capability | Status | Evidence / notes |
 | --- | --- | --- |
-| Lift/gamma/gain/offset, contrast pivot, hue curves | ✅ engine · ⬜ UI | color-engine tests; dedicated colour workspace UI planned (M9) |
+| Colour workspace: lift/gamma/gain/offset wheels, contrast/pivot/saturation, hue-vs-hue/sat/lum curves | ✅ W | web E2E `colour workspace…`; wheel maths + a11y tests |
+| Clip grades on the video timeline (inspector wheels) | ✅ W/D | GPU (WebGL2 3D-LUT) preview verified by pixel E2E; render via baked 65³ LUT + FFmpeg `lut3d`, matches editor within 6 codes (render test) |
 | .cube LUT parse (1D/3D) + apply with strength | ✅ W/D photo | color-engine; LUT upload validated by API test |
-| Waveform, RGB parade, vectorscope | ✅ engine · ⬜ UI | histogram is shown; other scopes need panels (M9) |
-| Shot matching | ✅ engine | color-engine `shot matching` |
+| Waveform, RGB parade, vectorscope (75% targets, skin line) | ✅ W | Computed from rendered pixels; shown in colour workspace |
+| Shot matching against another project photo | ✅ W | color-engine test; web E2E |
+| Node-based grading, ACES/wide-gamut management, LUTs on video clips | ⬜ | Photo LUTs work; clip LUT selection next |
 | Graph editor, shapes, masks, tracking, chroma key | ⬜ | M9 |
 | AI provider adapters: OpenAI (images, Whisper captions), Stability (generate, remove bg, erase, inpaint, outpaint, upscale) | 🟡 | Request shapes tested with mocked transport; **not run against live services** (no keys in this environment) |
 | AI job queue, progress, accept/reject, retry, plan limits | ✅ | API + ai-worker tests |

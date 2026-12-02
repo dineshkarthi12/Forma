@@ -1,3 +1,5 @@
+import type { ColorGrade } from "@forma/color-engine";
+
 /**
  * Timeline data model. All timeline positions are integer FRAMES at the
  * sequence frame rate (frame-accurate editing; no float drift). Source
@@ -72,6 +74,8 @@ export interface Clip {
   color?: string;
   /** Clips sharing a linkId move/trim together (A/V sync). */
   linkId?: string;
+  /** Colour grade for video/image clips (FORMA Color); rendered via a baked 3D LUT. */
+  grade?: ColorGrade | null;
 }
 
 export interface Track {

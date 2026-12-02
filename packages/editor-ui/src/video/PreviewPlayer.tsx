@@ -1,4 +1,6 @@
+import { bakeLut3D, compileGrade, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
 import { resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
+import { LutGL } from "./lut-gl";
 import { useEffect, useReducer, useRef } from "react";
 
 export interface PlayableAsset {
@@ -23,6 +25,9 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
   const assetMap = useRef(new Map<string, PlayableAsset>());
   // Media decodes asynchronously: repaint when a seek lands or a frame/image loads.
   const [, repaint] = useReducer((x: number) => x + 1, 0);
+  // GPU grading pass (created lazily; null = WebGL2 unavailable → ungraded preview).
+  const gl = useRef<LutGL | null | undefined>(undefined);
+  const luts = useRef(new Map<string, ReturnType<typeof bakeLut3D>>());
   assetMap.current = new Map(assets.map((a) => [a.id, a]));
 
   const element = (assetId: string) => {
@@ -107,7 +112,24 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
         const h = el instanceof HTMLVideoElement ? el.videoHeight : el?.naturalHeight ?? 0;
         if (el && w && h) {
           const fit = Math.min(c.width / w, c.height / h) * l.scale;
-          ctx.drawImage(el, (-w * fit) / 2, (-h * fit) / 2, w * fit, h * fit);
+          let frame: CanvasImageSource = el;
+          const g = l.clip.grade ? normalizeGrade(l.clip.grade) : null;
+          if (g && !isNeutralGrade(g)) {
+            if (gl.current === undefined) gl.current = LutGL.create();
+            if (gl.current) {
+              const key = JSON.stringify(g);
+              let lut = luts.current.get(key);
+              if (!lut) {
+                lut = bakeLut3D(compileGrade(g), 33);
+                luts.current.set(key, lut);
+                if (luts.current.size > 32) luts.current.delete(luts.current.keys().next().value!);
+              }
+              gl.current.setLut(key, lut);
+              const dw = Math.max(1, Math.round(w * fit)), dh = Math.max(1, Math.round(h * fit));
+              frame = gl.current.draw(el, dw, dh);
+            }
+          }
+          ctx.drawImage(frame, (-w * fit) / 2, (-h * fit) / 2, w * fit, h * fit);
         }
       }
       ctx.restore();

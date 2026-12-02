@@ -422,7 +422,7 @@ export function setSpeed(tl: Timeline, clipId: string, speed: number, opts: { ri
 export function updateClip(
   tl: Timeline,
   clipId: string,
-  patch: Partial<Pick<Clip, "name" | "gainDb" | "muted" | "fadeIn" | "fadeOut" | "crossfadeIn" | "transform" | "title" | "color" | "reverse">>,
+  patch: Partial<Pick<Clip, "name" | "gainDb" | "muted" | "fadeIn" | "fadeOut" | "crossfadeIn" | "transform" | "title" | "color" | "reverse" | "grade">>,
 ): Timeline {
   const ref = findClip(tl, clipId);
   assertUnlocked(ref.track);

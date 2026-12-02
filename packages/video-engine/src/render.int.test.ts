@@ -139,6 +139,29 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
     expect(red).toBeTruthy();
   }, 60_000);
 
+  it("applies a clip grade in the render exactly as the editor computes it", async () => {
+    const { compileGrade, NEUTRAL_GRADE } = await import("@forma/color-engine");
+    const greyPath = join(dir, "grey.mp4");
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x808080:s=320x180:r=25:d=2", "-c:v", "libx264", "-pix_fmt", "yuv444p", "-qp", "0", greyPath]);
+    sources.grey = { path: greyPath, hasVideo: true, hasAudio: false };
+    const grade = { ...NEUTRAL_GRADE, gain: { r: 0.25, g: 0, b: -0.2, y: 0 }, lift: { r: 0, g: 0, b: 0.05, y: 0 } };
+    let tl = createTimeline({ fps: 25, width: 320, height: 180 });
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "graded", assetId: "grey", start: 0, duration: 25, sourceDuration: 2 }));
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "plain", assetId: "grey", start: 25, duration: 25, sourceIn: 1, sourceDuration: 2 }));
+    tl = updateClip(tl, tl.tracks[0]!.clips[0]!.id, { grade });
+    const out = join(dir, "graded.mp4");
+    const compiled = compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-1080p", output: out, workDir: dir });
+    expect(compiled.files.some((f) => f.name.endsWith(".cube"))).toBe(true);
+    expect(compiled.args.join(" ")).toContain("lut3d=");
+    await runRender(compiled, { workDir: dir });
+    const expected = new Float32Array([128 / 255, 128 / 255, 128 / 255]);
+    compileGrade(grade)(expected, 0);
+    const got = pixel(out, 0.4, 160, 90);
+    for (let c = 0; c < 3; c++) expect(Math.abs(got[c]! - expected[c]! * 255), `channel ${c}`).toBeLessThan(6);
+    const plain = pixel(out, 1.4, 160, 90);
+    for (const v of plain) expect(Math.abs(v - 128)).toBeLessThan(4); // ungraded clip untouched
+  }, 60_000);
+
   it("renders ProRes 422 HQ-profile container", async () => {
     const out = join(dir, "master.mov");
     await runRender(compileFfmpegRender(baseTimeline(), (id) => sources[id], { preset: "prores-422-1080p", output: out, workDir: dir }), { workDir: dir });

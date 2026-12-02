@@ -132,3 +132,26 @@ export function formatCube(lut: Lut): string {
     out.push(`${lut.data[i]!.toFixed(6)} ${lut.data[i + 1]!.toFixed(6)} ${lut.data[i + 2]!.toFixed(6)}`);
   return out.join("\n") + "\n";
 }
+
+/**
+ * Bakes any per-pixel colour transform into a 3D LUT (red fastest). Used to
+ * carry a grade into FFmpeg (`lut3d`) and GPU previews, so renders and
+ * previews evaluate the same function the editor uses.
+ */
+export function bakeLut3D(transform: (rgb: Float32Array, i: number) => void, size = 33, title = "FORMA grade"): Lut {
+  const data = new Float32Array(size ** 3 * 3);
+  const px = new Float32Array(3);
+  let k = 0;
+  for (let b = 0; b < size; b++)
+    for (let g = 0; g < size; g++)
+      for (let r = 0; r < size; r++) {
+        px[0] = r / (size - 1);
+        px[1] = g / (size - 1);
+        px[2] = b / (size - 1);
+        transform(px, 0);
+        data[k++] = Math.min(1, Math.max(0, px[0]!));
+        data[k++] = Math.min(1, Math.max(0, px[1]!));
+        data[k++] = Math.min(1, Math.max(0, px[2]!));
+      }
+  return { title, kind: "3D", size, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data };
+}

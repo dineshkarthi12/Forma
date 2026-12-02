@@ -1,3 +1,4 @@
+import { bakeLut3D, compileGrade, formatCube, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
 import { evaluateProperty } from "./keyframes";
 import { clipEnd, sourceSpan, timelineDuration } from "./ops";
 import { EditError, type AnimatableProperty, type Clip, type Timeline } from "./types";
@@ -88,6 +89,11 @@ export function keyframeExpr(p: AnimatableProperty, clipStartSec: number, fps: n
   return `if(lt(t\\,${num(T(first))})\\,${num(samples[0]![1])}\\,${expr})`;
 }
 
+/** Escapes a file path for use inside a quoted filtergraph option. */
+function escapePath(p: string): string {
+  return p.replace(/\\/g, "/").replace(/:/g, "\\\\:").replace(/'/g, "\\\\'");
+}
+
 function hexColor(c: string | undefined, fallback = "000000"): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(c ?? "");
   return `0x${(m?.[1] ?? fallback).toUpperCase()}`;
@@ -137,7 +143,7 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
           if (!c.title) continue;
           const name = `title_${label}.txt`;
           files.push({ name, content: c.title.text });
-          const textfile = `${opts.workDir.replace(/\\/g, "/")}/${name}`.replace(/:/g, "\\\\:").replace(/'/g, "\\\\'");
+          const textfile = escapePath(`${opts.workDir}/${name}`);
           head =
             `color=c=black@0.0:s=${W}x${H}:r=${num(fps)}:d=${num(lenSec)},format=rgba,` +
             `drawtext=font='${c.title.fontFamily.replace(/[^\w \-]/g, "")}':textfile='${textfile}':fontsize=${Math.round(c.title.fontSize)}:` +
@@ -157,10 +163,21 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
           chain.push(`fps=${num(fps)}`, `trim=duration=${num(lenSec)}`);
           head = chain.join(",");
         }
+        // Colour grade: baked to a 65³ LUT so the render evaluates exactly the
+        // editor's grading function (max error ≈ 1.8 8-bit code values).
+        let gradeFilter = "";
+        if ((c.kind === "video" || c.kind === "image") && c.grade) {
+          const g = normalizeGrade(c.grade);
+          if (!isNeutralGrade(g)) {
+            const name = `grade_${label}.cube`;
+            files.push({ name, content: formatCube(bakeLut3D(compileGrade(g), 65)) });
+            gradeFilter = `lut3d=file='${escapePath(`${opts.workDir}/${name}`)}':interp=tetrahedral`;
+          }
+        }
         const scale = c.transform.scale.value;
         if (c.transform.scale.keyframes.length) warnings.add(`Animated scale on "${c.name}" renders at its first-frame value`);
         if (c.transform.opacity.keyframes.length) warnings.add(`Animated opacity on "${c.name}" renders at its first-frame value`);
-        const parts = [head];
+        const parts = gradeFilter ? [head, gradeFilter] : [head];
         if (c.kind === "video" || c.kind === "image") {
           parts.push(
             `scale=w=${Math.round(W * scale)}:h=${Math.round(H * scale)}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
