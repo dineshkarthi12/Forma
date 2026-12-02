@@ -207,3 +207,14 @@ describe("scopes (computed from real pixels)", () => {
     expect(p[2]! * 255).toBeCloseTo(70 + 15 * 8, 0);
   });
 });
+
+describe("normalizeGrade", () => {
+  it("clamps hostile values and fills defaults", async () => {
+    const { normalizeGrade } = await import("./index");
+    const g = normalizeGrade({ gain: { r: 99, g: "x" }, saturation: -5, hueVsSat: [{ x: 2, y: Number.NaN }] });
+    expect(g.gain).toEqual({ r: 2, g: 0, b: 0, y: 0 });
+    expect(g.saturation).toBe(0);
+    expect(g.hueVsSat).toEqual([{ x: 1, y: 0.5 }]);
+    expect(normalizeGrade(undefined)).toEqual(NEUTRAL_GRADE);
+  });
+});

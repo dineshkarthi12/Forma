@@ -1,22 +1,34 @@
 "use client";
-import { Card } from "@forma/ui";
-import { CheckCircle2, CircleDashed } from "lucide-react";
+import { Card, EmptyState, ErrorState, Skeleton } from "@forma/ui";
+import { Palette } from "lucide-react";
 import Link from "next/link";
 import { PageTitle } from "@/components/app/AppShell";
+import { api } from "@/lib/api";
+import { useAsync } from "@/lib/hooks";
+import { useSession } from "@/lib/session";
 
-const AVAILABLE = ["LUT (.cube) looks with strength control in the Photo editor", "Tone curves per channel and the HSL colour mixer", "White balance and a live histogram computed from your image"];
-const PLANNED = ["Dedicated colour workspace with lift/gamma/gain/offset wheels (engine ready, UI in development)", "Waveform, RGB parade and vectorscope panels (engine ready)", "Node-based grading", "Applying grades to video renders"];
-
-export default function Page() {
+export default function ColorHome() {
+  const { workspace } = useSession();
+  const photos = useAsync(() => api.media(workspace.id, { kind: "IMAGE", limit: 60 }), [workspace.id]);
+  const gradable = photos.data?.items.filter((a) => a.projectId && a.status === "READY") ?? [];
   return (
-    <div className="mx-auto max-w-[900px] p-4 md:p-8">
-      <PageTitle title="Color" description="Colour grading tools available today, and what is coming next." />
-      <Card className="p-5">
-        <ul className="space-y-2">{AVAILABLE.map((a) => <li key={a} className="flex gap-2 text-body-sm"><CheckCircle2 size={16} className="mt-0.5 text-success" />{a}</li>)}</ul>
-        <Link href="/app/projects" className="mt-4 inline-flex h-9 items-center rounded-md bg-brand px-4 text-body-sm font-medium text-white hover:bg-brand-hover">Open a project</Link>
-      </Card>
-      <h2 className="mb-2 mt-8 text-h4">In development</h2>
-      <ul className="space-y-1.5">{PLANNED.map((a) => <li key={a} className="flex gap-2 text-body-sm text-text-secondary"><CircleDashed size={16} className="mt-0.5" />{a}</li>)}</ul>
+    <div className="mx-auto max-w-[1200px] p-4 md:p-8">
+      <PageTitle title="Colour" description="Grade with lift/gamma/gain/offset wheels, hue curves and LUTs, judged on a waveform, RGB parade and vectorscope computed from your pixels." />
+      {photos.error ? <ErrorState message={photos.error} onRetry={photos.reload} /> : photos.loading ? <Skeleton className="h-40" /> : gradable.length === 0 ? (
+        <EmptyState icon={<Palette size={22} />} title="No photos to grade yet" description="Upload photos to a project, then open them here." />
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {gradable.map((a) => (
+            <Link key={a.id} href={`/app/projects/${a.projectId}/color?asset=${a.id}`} aria-label={`Grade ${a.name}`}>
+              <Card interactive className="overflow-hidden">
+                <div className="aspect-[4/3] bg-surface2">{a.thumbnailUrl && <img src={a.thumbnailUrl} alt="" className="h-full w-full object-cover" />}</div>
+                <p className="truncate p-2 text-body-sm">{a.name}</p>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+      <p className="mt-6 text-caption text-text-secondary">Grading video clips on the timeline: coming next (grades render through FFmpeg 3D LUTs).</p>
     </div>
   );
 }

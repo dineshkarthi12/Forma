@@ -7,3 +7,7 @@ export * from "./photo/CropOverlay";
 export * from "./photo/PhotoEditor";
 export * from "./video/PreviewPlayer";
 export * from "./video/VideoEditor";
+export * from "./color/ColorWheel";
+export * from "./color/ColorPanel";
+export * from "./color/Scopes";
+export * from "./color/wheel-math";

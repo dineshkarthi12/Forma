@@ -27,6 +27,15 @@ test("capture product screenshots", async ({ page }) => {
   await page.getByRole("button", { name: "Tone curve" }).click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: join(OUT, "web-photo-editor.png") });
+  await page.getByRole("tab", { name: "Colour" }).click();
+  const gain = page.getByRole("slider", { name: "Gain", exact: true });
+  await gain.focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+  const lift = page.getByRole("slider", { name: "Lift", exact: true });
+  await lift.focus();
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(OUT, "web-color-workspace.png") });
   await page.goto("/app");
   await createProject(page, "The Ridge — Cut", "Video");
   await page.locator('input[type="file"]').setInputFiles(join(FIXTURES, "clip.mp4"));

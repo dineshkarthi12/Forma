@@ -140,3 +140,36 @@ export function compileGrade(grade: ColorGrade, lut?: Lut | null): (rgb: Float32
 export function isNeutralGrade(g: ColorGrade): boolean {
   return JSON.stringify(g) === JSON.stringify(NEUTRAL_GRADE);
 }
+
+const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const wheel = (w: unknown, range: number): Wheel => {
+  const o = (w ?? {}) as Partial<Wheel>;
+  return { r: num(o.r, -range, range, 0), g: num(o.g, -range, range, 0), b: num(o.b, -range, range, 0), y: num(o.y, -range, range, 0) };
+};
+const points = (p: unknown, fallback: CurvePoint[]): CurvePoint[] =>
+  Array.isArray(p) && p.length <= 32 ? p.map((q) => ({ x: num(q?.x, 0, 1, 0), y: num(q?.y, 0, 1, 0.5) })) : fallback;
+
+/** Clamps an untrusted (network/disk) grade into legal ranges. */
+export function normalizeGrade(raw: unknown): ColorGrade {
+  const g = (raw ?? {}) as Partial<ColorGrade>;
+  const c = (g.curves ?? {}) as Partial<ColorGrade["curves"]>;
+  return {
+    lift: wheel(g.lift, 1),
+    gamma: wheel(g.gamma, 1),
+    gain: wheel(g.gain, 2),
+    offset: wheel(g.offset, 1),
+    contrast: num(g.contrast, -1, 1, 0),
+    pivot: num(g.pivot, 0.05, 0.95, 0.435),
+    saturation: num(g.saturation, 0, 2, 1),
+    curves: {
+      master: points(c.master, NEUTRAL_GRADE.curves.master),
+      r: points(c.r, NEUTRAL_GRADE.curves.r),
+      g: points(c.g, NEUTRAL_GRADE.curves.g),
+      b: points(c.b, NEUTRAL_GRADE.curves.b),
+    },
+    hueVsHue: points(g.hueVsHue, []),
+    hueVsSat: points(g.hueVsSat, []),
+    hueVsLum: points(g.hueVsLum, []),
+    lutStrength: num(g.lutStrength, 0, 1, 1),
+  };
+}

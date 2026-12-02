@@ -23,7 +23,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [unread, setUnread] = useState(0);
   const [mobileNav, setMobileNav] = useState(false);
-  const editor = /\/(photo|video)$/.test(path);
+  const editor = /\/(photo|video|color)$/.test(path);
   useEffect(() => {
     api.notifications().then((n) => setUnread(n.unread), () => undefined);
   }, [path]);

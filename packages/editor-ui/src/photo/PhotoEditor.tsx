@@ -1,8 +1,11 @@
-import { autoTone, BUILT_IN_PRESETS, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
+import { channelStats, matchShot, NEUTRAL_GRADE } from "@forma/color-engine";
+import { autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
 import { Columns2, Crop, Download, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ColorPanel } from "../color/ColorPanel";
+import { Scopes } from "../color/Scopes";
 import { CropOverlay } from "./CropOverlay";
 import { CurveEditor } from "./CurveEditor";
 import { encodeImage } from "./decode";
@@ -22,6 +25,10 @@ export interface PhotoEditorProps {
   toolbarExtra?: ReactNode;
   /** Optional host export handler (e.g. save to disk on desktop). Defaults to a browser download. */
   onExport?: (blob: Blob, fileName: string) => Promise<void> | void;
+  /** "color" swaps the adjustment panel for the colour workspace (wheels, scopes, hue curves). */
+  mode?: "photo" | "color";
+  /** Other images in the project, for shot matching in colour mode. */
+  references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
 
 type Tool = "adjust" | "crop";
@@ -43,7 +50,7 @@ function useHistory(h: History<PhotoEdit>) {
   );
 }
 
-export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport }: PhotoEditorProps) {
+export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport, mode = "photo", references = [] }: PhotoEditorProps) {
   const toast = useToast();
   const history = useMemo(() => new History<PhotoEdit>(initialEdit ?? defaultPhotoEdit(), { coalesceWindowMs: 1200 }), [source]); // eslint-disable-line react-hooks/exhaustive-deps
   const edit = useHistory(history);
@@ -171,7 +178,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
 
       <div className="flex min-h-0 flex-1">
         {/* presets */}
-        <aside className="hidden w-52 shrink-0 overflow-y-auto border-r border-border bg-surface xl:block" aria-label="Presets">
+        <aside className={cn("hidden w-52 shrink-0 overflow-y-auto border-r border-border bg-surface", mode === "photo" && "xl:block")} aria-label="Presets">
           <p className="px-3 pt-3 text-label uppercase tracking-[0.06em] text-text-secondary">Presets</p>
           {(["Essentials", "Film", "Cinematic", "B&W"] as const).map((g) => (
             <div key={g} className="px-2 pt-2">
@@ -187,7 +194,8 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         </aside>
 
         {/* canvas */}
-        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-6">
+        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-6">
           {!ready && <div className="flex items-center gap-2 text-body-sm text-text-secondary"><Spinner /> Preparing image…</div>}
           {ready && (
             <div className="relative max-h-full max-w-full">
@@ -202,6 +210,12 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
               {compare && <span className="absolute left-2 top-2 rounded-sm bg-text/70 px-2 py-0.5 text-caption text-white">Before</span>}
             </div>
           )}
+        </div>
+        {mode === "color" && (
+          <div className="shrink-0 border-t border-border bg-surface p-3" aria-label="Scopes">
+            <Scopes image={rendered} height={170} />
+          </div>
+        )}
         </div>
 
         {/* adjustments */}
@@ -228,6 +242,27 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 <Button size="sm" variant="primary" className="w-full" onClick={() => setTool("adjust")}>Done</Button>
               </div>
             </PanelSection>
+          ) : mode === "color" ? (
+            <ColorPanel grade={current.grade ?? NEUTRAL_GRADE} luts={luts} lutId={current.lutAssetId}
+              onLive={(g) => live({ grade: g })}
+              onCommit={(label, g, key) => commit(label, { grade: g }, key)}
+              onLut={(id) => commit("LUT", { lutAssetId: id, grade: current.grade ?? NEUTRAL_GRADE })}
+              references={references.map(({ id, name }) => ({ id, name }))}
+              onMatch={async (refId) => {
+                const r = references.find((x) => x.id === refId);
+                if (!r) return;
+                try {
+                  const refImg = downscale(await r.load(), 512);
+                  // Match the image as it is before grading (basic adjustments applied).
+                  const base = await client.full({ ...current, grade: null, detail: { ...current.detail, sharpenAmount: 0, denoise: 0, colorDenoise: 0 } });
+                  if (!base) throw new Error("Render failed");
+                  const m = matchShot(channelStats(downscale({ width: base.width, height: base.height, data: base.data }, 512)), channelStats(refImg));
+                  commit("Shot match", { grade: { ...(current.grade ?? NEUTRAL_GRADE), gain: m.gain, offset: m.offset } });
+                  toast({ title: "Matched to reference", description: r.name, tone: "success" });
+                } catch (e) {
+                  toast({ title: "Couldn't match shot", description: (e as Error).message, tone: "danger" });
+                }
+              }} />
           ) : (
             <>
               <PanelSection title="White balance">
