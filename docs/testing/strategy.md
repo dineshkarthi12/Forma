@@ -2,6 +2,7 @@
 
 | Layer | Tool | What | Command |
 | --- | --- | --- | --- |
+| GPU golden | Playwright (real Chromium, WebGL2) | GPU preview vs CPU engine, pixel statistics | `pnpm --filter @forma/editor-ui test:gpu` |
 | Unit (engines, packages) | Vitest | Pure logic with golden values; FFmpeg renders validated by ffprobe and pixel/audio sampling | `pnpm test` |
 | UI components | Vitest + Testing Library (jsdom) | ARIA semantics, keyboard, focus trap, editor ops | `pnpm --filter @forma/ui test` |
 | API integration | Vitest + Supertest + real Postgres (`forma_test`) | Auth, RBAC, uploads, versions, jobs | `pnpm --filter @forma/api test` |
