@@ -1,12 +1,58 @@
+# FORMA Desktop installers. Main, preload and renderer are fully bundled by
+# electron-vite (every library is a devDependency), so only out/ ships.
 appId: app.forma.desktop
 productName: FORMA
-directories: { output: release }
-files: ["out/**/*", "package.json"]
+executableName: forma
+copyright: Copyright © 2026 FORMA
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+asar: true
+# The renderer's LibRaw worker and .wasm load from inside app.asar (fetch/Worker
+# over file:// work from asar); nothing needs unpacking.
+artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
+npmRebuild: false
+
 mac:
   category: public.app-category.photography
-  target: [dmg, zip]
+  target:
+    - { target: dmg, arch: [arm64, x64] }
+    - { target: zip, arch: [arm64, x64] }
   hardenedRuntime: true
+  # Signing/notarisation run only when CSC_LINK / APPLE_* secrets are present (CI).
+  notarize: false
+
 win:
-  target: [nsis]
-# FFmpeg is resolved from FFMPEG_PATH or PATH. Bundling a signed FFmpeg build
-# per platform is a release task (see docs/roadmap/milestones.md, M13).
+  target:
+    - { target: nsis, arch: [x64] }
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: FORMA
+
+linux:
+  executableName: forma
+  desktop:
+    entry:
+      StartupWMClass: FORMA
+  target:
+    - { target: AppImage, arch: [x64] }
+    - { target: deb, arch: [x64] }
+  category: Graphics
+  maintainer: FORMA <desktop@forma.app>
+  synopsis: Creative studio for photo and video
+deb:
+  # Electron's runtime libraries (electron-builder's defaults) plus FFmpeg for local probing and rendering.
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, ffmpeg]
+
+fileAssociations:
+  - ext: forma
+    name: FORMA Project
+    role: Editor
+# FFmpeg is resolved from FFMPEG_PATH or PATH (the .deb depends on it). Bundling a
+# per-platform FFmpeg build into Windows/macOS installers is a release task.

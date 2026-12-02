@@ -2,7 +2,7 @@
   "name": "@forma/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "FORMA Desktop — Electron app for Windows and macOS",
+  "description": "FORMA Desktop \u2014 Electron app for Windows and macOS",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -10,9 +10,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run test/unit",
     "e2e": "playwright test --trace off",
-    "package": "electron-vite build && electron-builder --config electron-builder.yml"
+    "package": "electron-vite build && electron-builder --config electron-builder.yml --publish never",
+    "package:linux": "electron-vite build && electron-builder --config electron-builder.yml --linux --publish never",
+    "package:win": "electron-vite build && electron-builder --config electron-builder.yml --win --publish never",
+    "package:mac": "electron-vite build && electron-builder --config electron-builder.yml --mac --publish never",
+    "icon": "node scripts/make-icon.mjs"
   },
-  "dependencies": {
+  "devDependencies": {
     "@fontsource-variable/inter": "5.3.0",
     "@forma/api-client": "workspace:*",
     "@forma/design-system": "workspace:*",
@@ -23,22 +27,26 @@
     "@forma/shared": "workspace:*",
     "@forma/ui": "workspace:*",
     "@forma/video-engine": "workspace:*",
-    "libraw-wasm": "1.6.0",
-    "lucide-react": "0.577.0",
-    "react": "19.0.0",
-    "react-dom": "19.0.0",
-    "zod": "3.25.76"
-  },
-  "devDependencies": {
     "@playwright/test": "1.65.1",
     "@types/react": "19.0.14",
     "@types/react-dom": "19.0.6",
     "@vitejs/plugin-react": "4.7.0",
     "autoprefixer": "10.7.1",
     "electron": "37.10.3",
+    "electron-builder": "26.18.1",
     "electron-vite": "3.1.0",
+    "libraw-wasm": "1.6.0",
+    "lucide-react": "0.577.0",
     "postcss": "8.5.34",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
     "tailwindcss": "3.4.19",
-    "vite": "6.4.6"
-  }
+    "vite": "6.4.6",
+    "zod": "3.25.76"
+  },
+  "author": {
+    "name": "FORMA"
+  },
+  "homepage": "https://forma.app",
+  "desktopName": "forma.desktop"
 }

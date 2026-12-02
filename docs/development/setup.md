@@ -26,3 +26,22 @@ Package builds use tsup (ESM + CJS + d.ts). Apps consume built packages, so run
 
 React is pinned to 19.0.0 for the whole workspace (`pnpm-workspace.yaml`
 overrides) because React Native 0.79 requires that exact version.
+
+## Desktop installers
+
+```bash
+pnpm turbo run build --filter=@forma/desktop^...   # workspace packages
+pnpm --filter @forma/desktop package:linux        # AppImage + .deb  (Linux)
+pnpm --filter @forma/desktop package:win          # NSIS .exe        (Windows; needs Wine on Linux)
+pnpm --filter @forma/desktop package:mac          # DMG + ZIP        (macOS only)
+FORMA_DESKTOP_EXECUTABLE=$PWD/apps/desktop/release/linux-unpacked/forma \
+  xvfb-run -a pnpm --filter @forma/desktop e2e     # E2E against the packaged app
+```
+
+Output goes to `apps/desktop/release/`. Everything the app needs is bundled
+by electron-vite into `out/` (all libraries are devDependencies), so the
+installers ship no `node_modules`. The icon is generated from the brand mark:
+`pnpm --filter @forma/desktop icon`. `.github/workflows/desktop.yml` builds all
+three platforms natively and tests each packaged app. Signing happens only when
+`CSC_LINK` / `CSC_KEY_PASSWORD` secrets are set; otherwise installers are unsigned
+(Windows SmartScreen and macOS Gatekeeper will warn).

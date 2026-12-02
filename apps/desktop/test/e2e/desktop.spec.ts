@@ -17,7 +17,11 @@ test.beforeAll(async () => {
   // A snapshot left by a "crashed" previous session.
   mkdirSync(join(userData, "recovery"), { recursive: true });
   writeFileSync(join(userData, "recovery", "crashed-1.json"), JSON.stringify({ name: "Lost edit", savedAt: new Date().toISOString(), document: { schema: 1, photos: {}, activePhotoId: null, timeline: null } }));
-  app = await electron.launch({ args: [resolve(__dirname, "../../out/main/index.js"), "--no-sandbox"], env: { ...process.env, FORMA_USER_DATA: userData } });
+  // FORMA_DESKTOP_EXECUTABLE runs the suite against a packaged build (e.g. release/linux-unpacked/forma).
+  const packaged = process.env.FORMA_DESKTOP_EXECUTABLE;
+  app = await electron.launch(packaged
+    ? { executablePath: packaged, args: ["--no-sandbox"], env: { ...process.env, FORMA_USER_DATA: userData } }
+    : { args: [resolve(__dirname, "../../out/main/index.js"), "--no-sandbox"], env: { ...process.env, FORMA_USER_DATA: userData } });
 });
 test.afterAll(async () => app?.close());
 
