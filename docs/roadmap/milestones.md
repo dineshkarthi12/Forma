@@ -18,7 +18,7 @@ capability: [capability-matrix.md](capability-matrix.md).
 | 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
 | 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge, realtime WebSockets done; invite email delivery and presence pending |
 | 12 | Mobile creative workflows | 🟡 | Photo editor on device proxy + server full-res export; realtime updates. Device testing, video editing, offline queue UI pending |
-| 13 | Release readiness | 🟡 | CI workflow, Docker Compose; desktop installers (Linux built + E2E on the packaged app; Windows/macOS built in CI). Code signing/notarisation (needs certificates), bundled FFmpeg, store builds, monitoring pending |
+| 13 | Release readiness | 🟡 | CI workflow, Docker Compose; desktop installers for Linux/Windows/macOS built in CI with E2E on each packaged app. Code signing/notarisation (needs certificates), bundled FFmpeg, store builds, monitoring pending |
 
 ## Ordering decision
 
