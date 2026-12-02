@@ -25,7 +25,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Full-res export JPEG/PNG/WebP (8-bit sRGB) | ✅ | ✅ | ⬜ | web E2E checks SOF dimensions; desktop E2E |
 | Layers, masks, blend modes, healing/clone, text, shapes | ⬜ | ⬜ | ⬜ | M8+ |
 | 16-bit / print colour profiles export | ⬜ | ⬜ | ⬜ | M8 |
-| GPU (WebGL/WebGPU) rendering | ⬜ | ⬜ | ⬜ | CPU worker today — see performance below |
+| GPU (WebGL2) live preview | ✅ | ✅ | ⬜ | Pipeline baked into two 3D LUTs around the vignette + per-pixel geometry; golden test vs CPU (mean ≤ 0.5, p99 ≤ 4 codes, identity exact); E2E drag test. CPU worker stays authoritative (detail, scopes, export) |
 | Batch processing | ⬜ | ⬜ | ⬜ | |
 
 ## FORMA Video
@@ -90,7 +90,8 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 
 ## Performance (measured, CPU, Node 22, 4 vCPU)
 
-`node packages/image-engine/bench/render.bench.mjs` — full edit incl. detail:
-1.7 MP ≈ 650 ms, 12 MP ≈ 5 s; tone-only 1.7 MP ≈ 390 ms. Interactive previews
-render at ≤1600 px in a Web Worker and skip detail while dragging. A GPU
-path is required for real-time full-resolution editing (M8).
+`node packages/image-engine/bench/render.bench.mjs` — CPU, full edit incl. detail:
+1.7 MP ≈ 480 ms, 12 MP ≈ 3.2 s; tone-only 1.7 MP ≈ 270 ms. While adjusting,
+the WebGL2 path draws each change in a few milliseconds plus ~10 ms of LUT
+baking; the CPU worker then replaces the frame with the full-quality render.
+Export remains CPU (full resolution, with detail).

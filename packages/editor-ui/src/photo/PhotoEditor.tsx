@@ -1,4 +1,4 @@
-import { channelStats, matchShot, NEUTRAL_GRADE } from "@forma/color-engine";
+import { channelStats, matchShot, NEUTRAL_GRADE, parseCube } from "@forma/color-engine";
 import { autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
@@ -10,6 +10,7 @@ import { CropOverlay } from "./CropOverlay";
 import { CurveEditor } from "./CurveEditor";
 import { encodeImage } from "./decode";
 import { Histogram } from "./Histogram";
+import { GpuPhotoRenderer } from "./gpu-renderer";
 import { RenderClient, type Rendered, type WorkerFactory } from "./render-client";
 
 export interface PhotoEditorProps {
@@ -58,7 +59,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const current = draft ?? edit;
   const client = useMemo(() => new RenderClient(workerFactory), [workerFactory]);
   const [ready, setReady] = useState(false);
-  const [rendered, setRendered] = useState<Rendered | null>(null);
+  const [rendered, setRendered] = useState<(Rendered & { key?: string }) | null>(null);
   const [original, setOriginal] = useState<Rendered | null>(null);
   const [compare, setCompare] = useState(false);
   const [tool, setTool] = useState<Tool>("adjust");
@@ -85,30 +86,54 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   }, [client, source]);
   useEffect(() => () => client.dispose(), [client]);
 
-  // render on every change (latest wins); skip costly detail while dragging
+  // GPU preview (WebGL2) for instant feedback while dragging; null = unavailable.
+  const gpu = useMemo(() => GpuPhotoRenderer.create(), []);
+  const proxy = useMemo(() => downscale(source, 1600), [source]);
+  useEffect(() => gpu?.setSource(proxy), [gpu, proxy]);
+  const lutObj = useMemo(() => { try { return lutText ? parseCube(lutText) : null; } catch { return null; } }, [lutText]);
+  const [gpuMs, setGpuMs] = useState<number | null>(null);
+  // Identity of what should be on screen; CPU results are painted only when they match it.
+  const viewKey = `${tool}|${lutText?.length ?? 0}|${JSON.stringify(current)}`;
+  const cpuCurrent = !!rendered && rendered.key === viewKey;
+  const gpuShowing = !!gpu && ready && !compare && !cpuCurrent;
   useEffect(() => {
-    if (!ready) return;
+    if (!gpu || !ready || compare) return;
+    const c = canvasRef.current;
+    if (!c) return;
+    const t0 = performance.now();
+    const out = gpu.render(current, { lut: lutObj, ignoreCrop: tool === "crop" });
+    if (c.width !== out.width || c.height !== out.height) { c.width = out.width; c.height = out.height; }
+    c.getContext("2d")!.drawImage(out, 0, 0);
+    setGpuMs(performance.now() - t0);
+  }, [gpu, ready, compare, current, tool, lutObj]);
+  const gpuLive = !!gpu && draft !== null && !compare;
+
+  // CPU render (latest wins): authoritative result incl. detail; skipped mid-drag when the GPU is drawing.
+  useEffect(() => {
+    if (!ready || gpuLive) return;
     const renderEdit: PhotoEdit = tool === "crop" ? { ...current, geometry: { ...current.geometry, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: current.geometry.straighten } } : current;
     let alive = true;
-    client.preview(renderEdit, { skipDetail: draft !== null, lutText }).then((r) => alive && r && setRendered(r), (e: Error) => setError(e.message));
+    const key = viewKey;
+    client.preview(renderEdit, { skipDetail: draft !== null, lutText }).then((r) => alive && r && setRendered({ ...r, key }), (e: Error) => setError(e.message));
     return () => {
       alive = false;
     };
-  }, [client, ready, current, draft, tool, lutText]);
+  }, [client, ready, current, draft, tool, lutText, gpuLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     onEditChange?.(edit);
   }, [edit, onEditChange]);
 
   // paint
-  const shown = compare ? original : rendered;
+  // Never step backwards: a stale CPU frame is not painted over a newer GPU frame.
+  const shown = compare ? original : gpu && !cpuCurrent ? null : rendered;
   useEffect(() => {
     const c = canvasRef.current;
     if (!c || !shown) return;
     c.width = shown.width;
     c.height = shown.height;
     c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(shown.data), shown.width, shown.height), 0, 0);
-  }, [shown]);
+  }, [shown, compare]);
 
   // edit helpers
   const live = (patch: PhotoEditPatch) => setDraft(patchPhotoEdit(current, patch));
@@ -171,7 +196,11 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         <Button size="sm" variant="ghost" onClick={() => commit("Reset", defaultPhotoEdit() as PhotoEditPatch)}>Reset</Button>
         <div className="flex-1" />
         <span className="hidden truncate px-2 text-caption text-text-secondary md:inline" title={sourceName}>{sourceName}</span>
-        {rendered && <Badge tone="neutral" className="hidden font-mono lg:inline-flex">{Math.round(rendered.ms)} ms</Badge>}
+        {rendered && (
+          <span className="hidden lg:inline-flex" title={gpu ? "Live preview on the GPU while adjusting; full-quality render on release" : "CPU preview"}>
+            <Badge tone="neutral" className="font-mono">{gpuShowing && gpuMs !== null ? `GPU ${Math.round(gpuMs)} ms` : `${Math.round(rendered.ms)} ms`}</Badge>
+          </span>
+        )}
         {toolbarExtra}
         <Button size="sm" variant="primary" icon={<Download size={14} />} onClick={() => setExportOpen(true)}>Export</Button>
       </div>

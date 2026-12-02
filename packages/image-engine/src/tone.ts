@@ -81,6 +81,24 @@ const BAND_TABLE: Float32Array[] = Array.from({ length: 360 }, (_, h) => bandWei
 export interface ToneProgram {
   /** Processes an 8-bit RGBA buffer into gamma-encoded Float32 RGB (3 floats/pixel). */
   run(src: Uint8ClampedArray, width: number, height: number): Float32Array;
+  /**
+   * The same pipeline split around the (position-dependent) vignette, for GPU
+   * renderers that bake each half into a 3D LUT:
+   *  pre:  linear-light RGB (decoded) → linear after white balance, exposure, shoulder
+   *  post: gamma-encoded RGB (0–1)    → final gamma-encoded RGB
+   */
+  stages: {
+    pre(px: Float32Array, i: number): void;
+    post(px: Float32Array, i: number): void;
+    vignette: { amount: number; midpoint: number };
+  };
+}
+
+/** Vignette gain at a normalised distance from centre (0 = centre, 1 = corner). */
+export function vignetteFactor(amount: number, midpoint: number, d: number): number {
+  const t = d <= midpoint ? 0 : Math.min(1, (d - midpoint) / (1 - midpoint));
+  const f = t * t * (3 - 2 * t);
+  return amount < 0 ? 1 + amount * f : 1 + amount * f * 1.5;
 }
 
 /** Compiles the per-pixel stages of a PhotoEdit. Compile once per edit change. */
@@ -122,101 +140,103 @@ export function compileTone(edit: PhotoEdit, lut?: Lut | null): ToneProgram {
   const grade = edit.grade ? compileGrade(edit.grade, lut) : null;
   const vig = edit.effects.vignette / 100;
   const vigMid = 0.25 + (edit.effects.vignetteMidpoint / 100) * 0.6;
+  const hsl = new Float32Array(3);
+
+  /** Linear light: white balance + exposure, then the highlight shoulder. */
+  const pre = (px: Float32Array, i: number) => {
+    let r = px[i]! * gr, g = px[i + 1]! * gg, bb = px[i + 2]! * gb;
+    // Highlight shoulder (extended Reinhard) when gains push past 1.0:
+    // values above the knee compress so the brightest possible input maps
+    // to exactly 1.0, preserving tonal separation instead of clipping.
+    if (shoulderW > 0) {
+      const m = Math.max(r, g, bb);
+      if (m > KNEE) {
+        const x = (m - KNEE) / (1 - KNEE);
+        const c = KNEE + (1 - KNEE) * ((x * (1 + x / (shoulderW * shoulderW))) / (1 + x));
+        const k = c / m;
+        r *= k; g *= k; bb *= k;
+      }
+    }
+    px[i] = r; px[i + 1] = g; px[i + 2] = bb;
+  };
+
+  /** Gamma-encoded: tone map, curves, HSL, vibrance/saturation, grade. */
+  const post = (px: Float32Array, i: number) => {
+    let r = px[i]!, g = px[i + 1]!, bb = px[i + 2]!;
+    // global tone map on luminance, applied as a ratio to keep hue
+    if (toneLut) {
+      const y = 0.2126 * r + 0.7152 * g + 0.0722 * bb;
+      const y2 = sampleLut(toneLut, y);
+      if (y > 1e-4) {
+        const k = y2 / y;
+        r = clamp01(r * k); g = clamp01(g * k); bb = clamp01(bb * k);
+      } else {
+        r = g = bb = y2;
+      }
+    }
+    // point curves
+    if (cm) { r = sampleBaked(cm, r); g = sampleBaked(cm, g); bb = sampleBaked(cm, bb); }
+    if (cr) r = sampleBaked(cr, r);
+    if (cg) g = sampleBaked(cg, g);
+    if (cb) bb = sampleBaked(cb, bb);
+    // HSL bands (only when used — HSL round trips are the costliest step)
+    if (hslActive) {
+      rgbToHslInto(r, g, bb, hsl);
+      let h = hsl[0]!, s = hsl[1]!, l = hsl[2]!;
+      if (s > 1e-4) {
+        const hi = (Math.round(h * 360) % 360) * 3;
+        h = h + hslTable[hi]!;
+        if (h < 0) h += 1;
+        else if (h >= 1) h -= 1;
+        s = clamp01(s * hslTable[hi + 1]!);
+        l = clamp01(l + hslTable[hi + 2]! * Math.min(1, s * 3));
+        hslToRgbInto(h, s, l, hsl);
+        r = hsl[0]!; g = hsl[1]!; bb = hsl[2]!;
+      }
+    }
+    // vibrance + saturation as chroma scaling around Rec.709 luma.
+    // Vibrance boosts low-chroma pixels most, protecting already-saturated ones.
+    if (vib !== 0 || sat !== 1) {
+      const y = 0.2126 * r + 0.7152 * g + 0.0722 * bb;
+      const mx = r > g ? (r > bb ? r : bb) : g > bb ? g : bb;
+      const mn = r < g ? (r < bb ? r : bb) : g < bb ? g : bb;
+      const chroma = mx - mn;
+      let k = sat;
+      if (vib !== 0) k *= 1 + vib * (1 - chroma) * (vib > 0 ? 1.2 : 1);
+      if (k < 0) k = 0;
+      r = clamp01(y + (r - y) * k);
+      g = clamp01(y + (g - y) * k);
+      bb = clamp01(y + (bb - y) * k);
+    }
+    px[i] = r; px[i + 1] = g; px[i + 2] = bb;
+    // colour grade (lift/gamma/gain, curves, LUT)
+    if (grade) grade(px, i);
+  };
 
   return {
+    stages: { pre, post, vignette: { amount: vig, midpoint: vigMid } },
     run(src, width, height) {
       const n = width * height;
       const out = new Float32Array(n * 3);
-      const tmp = new Float32Array(3);
-      const hsl = new Float32Array(3);
       const hw = width / 2, hh = height / 2;
       const invDiag = 1 / Math.sqrt(hw * hw + hh * hh);
       for (let p = 0; p < n; p++) {
-        const i = p * 4;
-        // 1. decode + white balance + exposure in linear light
-        let r = SRGB8_TO_LINEAR[src[i]!]! * gr;
-        let g = SRGB8_TO_LINEAR[src[i + 1]!]! * gg;
-        let bb = SRGB8_TO_LINEAR[src[i + 2]!]! * gb;
-        // Highlight shoulder (extended Reinhard) when gains push past 1.0:
-        // values above the knee compress so the brightest possible input maps
-        // to exactly 1.0, preserving tonal separation instead of clipping.
-        if (shoulderW > 0) {
-          const m = Math.max(r, g, bb);
-          if (m > KNEE) {
-            const x = (m - KNEE) / (1 - KNEE);
-            const c = KNEE + (1 - KNEE) * ((x * (1 + x / (shoulderW * shoulderW))) / (1 + x));
-            const k = c / m;
-            r *= k; g *= k; bb *= k;
-          }
-        }
-        // 2. vignette (linear light, multiplicative = physically plausible)
+        const i = p * 4, o = p * 3;
+        out[o] = SRGB8_TO_LINEAR[src[i]!]!;
+        out[o + 1] = SRGB8_TO_LINEAR[src[i + 1]!]!;
+        out[o + 2] = SRGB8_TO_LINEAR[src[i + 2]!]!;
+        pre(out, o);
+        // vignette (linear light, multiplicative = physically plausible)
         if (vig !== 0) {
           const x = (p % width) - hw, y = ((p / width) | 0) - hh;
-          const d = Math.sqrt(x * x + y * y) * invDiag;
-          const t = d <= vigMid ? 0 : Math.min(1, (d - vigMid) / (1 - vigMid));
-          const f = t * t * (3 - 2 * t);
-          const m = vig < 0 ? 1 + vig * f : 1 + vig * f * 1.5;
-          r *= m; g *= m; bb *= m;
+          const m = vignetteFactor(vig, vigMid, Math.sqrt(x * x + y * y) * invDiag);
+          out[o]! *= m; out[o + 1]! *= m; out[o + 2]! *= m;
         }
-        // 3. encode to perceptual
-        r = linearToSrgbFast(r);
-        g = linearToSrgbFast(g);
-        bb = linearToSrgbFast(bb);
-        // 4. global tone map on luminance, applied as a ratio to keep hue
-        if (toneLut) {
-          const y = 0.2126 * r + 0.7152 * g + 0.0722 * bb;
-          const y2 = sampleLut(toneLut, y);
-          if (y > 1e-4) {
-            const k = y2 / y;
-            r = clamp01(r * k); g = clamp01(g * k); bb = clamp01(bb * k);
-          } else {
-            r = g = bb = y2;
-          }
-        }
-        // 5. point curves
-        if (cm) { r = sampleBaked(cm, r); g = sampleBaked(cm, g); bb = sampleBaked(cm, bb); }
-        if (cr) r = sampleBaked(cr, r);
-        if (cg) g = sampleBaked(cg, g);
-        if (cb) bb = sampleBaked(cb, bb);
-        // 6. HSL bands (only when used — HSL round trips are the costliest step)
-        if (hslActive) {
-          rgbToHslInto(r, g, bb, hsl);
-          let h = hsl[0]!, s = hsl[1]!, l = hsl[2]!;
-          if (s > 1e-4) {
-            const hi = (Math.round(h * 360) % 360) * 3;
-            h = h + hslTable[hi]!;
-            if (h < 0) h += 1;
-            else if (h >= 1) h -= 1;
-            s = clamp01(s * hslTable[hi + 1]!);
-            l = clamp01(l + hslTable[hi + 2]! * Math.min(1, s * 3));
-            hslToRgbInto(h, s, l, hsl);
-            r = hsl[0]!; g = hsl[1]!; bb = hsl[2]!;
-          }
-        }
-        // 6b. vibrance + saturation as chroma scaling around Rec.709 luma.
-        // Vibrance boosts low-chroma pixels most, protecting already-saturated ones.
-        if (vib !== 0 || sat !== 1) {
-          const y = 0.2126 * r + 0.7152 * g + 0.0722 * bb;
-          const mx = r > g ? (r > bb ? r : bb) : g > bb ? g : bb;
-          const mn = r < g ? (r < bb ? r : bb) : g < bb ? g : bb;
-          const chroma = mx - mn;
-          let k = sat;
-          if (vib !== 0) k *= 1 + vib * (1 - chroma) * (vib > 0 ? 1.2 : 1);
-          if (k < 0) k = 0;
-          r = clamp01(y + (r - y) * k);
-          g = clamp01(y + (g - y) * k);
-          bb = clamp01(y + (bb - y) * k);
-        }
-        // 7. colour grade (lift/gamma/gain, curves, LUT)
-        if (grade) {
-          tmp[0] = r; tmp[1] = g; tmp[2] = bb;
-          grade(tmp, 0);
-          r = tmp[0]!; g = tmp[1]!; bb = tmp[2]!;
-        }
-        const o = p * 3;
-        out[o] = r;
-        out[o + 1] = g;
-        out[o + 2] = bb;
+        // encode to perceptual, then the gamma-domain stages
+        out[o] = linearToSrgbFast(out[o]!);
+        out[o + 1] = linearToSrgbFast(out[o + 1]!);
+        out[o + 2] = linearToSrgbFast(out[o + 2]!);
+        post(out, o);
       }
       return out;
     },

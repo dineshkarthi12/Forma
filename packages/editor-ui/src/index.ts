@@ -11,3 +11,4 @@ export * from "./color/ColorWheel";
 export * from "./color/ColorPanel";
 export * from "./color/Scopes";
 export * from "./color/wheel-math";
+export * from "./photo/gpu-renderer";

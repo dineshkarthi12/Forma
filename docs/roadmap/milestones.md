@@ -13,7 +13,7 @@ capability: [capability-matrix.md](capability-matrix.md).
 | 5 | Backend & cloud foundation | ✅ | 19 API e2e tests on Postgres; workers 9 tests; S3 adapter untested live |
 | 6 | Photo editing MVP | ✅ | image-engine 21 tests; web E2E edit→persist→export |
 | 7 | Video editing MVP | ✅ | video-engine 29 tests (4 real FFmpeg renders); web E2E cloud render |
-| 8 | Advanced media engine | ⬜ | GPU, RAW (LibRaw), 16-bit, proxies on desktop |
+| 8 | Advanced media engine | 🟡 | GPU (WebGL2) live preview ✅ with CPU golden test; CPU engine 30–35% faster. RAW (LibRaw), 16-bit export, desktop proxies pending |
 | 9 | Colour & motion | 🟡 | Colour ✅ (workspace, scopes, shot match, clip grades in preview + render). Motion: keyframes done; graph editor, shapes, masks, tracking pending |
 | 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
 | 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge, realtime WebSockets done; invite email delivery and presence pending |
