@@ -24,6 +24,15 @@ photo exports develop the RAW again at full resolution. Editing in the
 browser uses the 2560 px developed preview. If LibRaw is missing, the
 embedded camera JPEG is used and labelled.
 
+**Desktop RAW (offline):** the Electron renderer develops RAW files itself with
+LibRaw compiled to WebAssembly (`libraw-wasm`, worker + 1.4 MB `.wasm`, CSP
+`'wasm-unsafe-eval'`). Settings mirror the server (camera WB, sRGB primaries,
+AHD, 16-bit, no auto-brightening). libraw-wasm 1.6.0 ignores the `gamm` option
+and always applies LibRaw's BT.709 curve (0.45, 4.5); `apps/desktop/src/renderer/src/raw.ts`
+ports dcraw's `gamma_curve` constants and inverts that curve exactly, then the
+shared `linearToSrgb8` encoder (image-engine) produces the editing source — the
+same encoder the server uses.
+
 **Bit depth:** editing previews are 8-bit. `renderPhoto16` runs the same
 pipeline on 16-bit data (transfer and tone tables sized for 16-bit precision)
 for PNG/TIFF 16-bit exports, which the media worker encodes with exact

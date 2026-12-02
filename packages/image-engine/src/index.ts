@@ -6,3 +6,4 @@ export * from "./spatial";
 export * from "./render";
 export * from "./auto";
 export * from "./presets";
+export * from "./linear";

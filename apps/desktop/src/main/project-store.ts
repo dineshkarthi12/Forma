@@ -108,6 +108,8 @@ export class MediaRegistry {
 
 export const KIND_BY_EXT: Record<string, "image" | "video" | "audio"> = {
   jpg: "image", jpeg: "image", png: "image", webp: "image", tif: "image", tiff: "image", avif: "image",
+  // Camera RAW: developed in the renderer with LibRaw (WebAssembly).
+  dng: "image", cr2: "image", cr3: "image", nef: "image", arw: "image", raf: "image", orf: "image", rw2: "image", pef: "image", srw: "image",
   mp4: "video", mov: "video", m4v: "video", mkv: "video", webm: "video",
   wav: "audio", mp3: "audio", m4a: "audio", aac: "audio", flac: "audio", ogg: "audio",
 };

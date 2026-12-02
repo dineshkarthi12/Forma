@@ -184,6 +184,9 @@ importers:
       '@forma/video-engine':
         specifier: workspace:*
         version: link:../../packages/video-engine
+      libraw-wasm:
+        specifier: 1.6.0
+        version: 1.6.0
       lucide-react:
         specifier: 0.577.0
         version: 0.577.0(react@19.0.0)
@@ -4419,6 +4422,9 @@ packages:
   leven@3.1.0:
     resolution: {integrity: sha512-qsda+H8jTaUaN/x5vzW2rzc+8Rw4TAQ/4KjB46IwK5VH+IlVeeeje/EoZRpiXvIqjFgK84QffqPztGI3VBLG1A==}
     engines: {node: '>=6'}
+
+  libraw-wasm@1.6.0:
+    resolution: {integrity: sha512-VfvWq2XGGkc07wexymRLn1H82j6smmC1LAbVl41vnW2Z5RrEPLN+YHi1Hmga2TbxxrY4rOjmTwHwSyTZmypE1g==}
 
   lighthouse-logger@1.4.2:
     resolution: {integrity: sha512-gPWxznF6TKmUHrOQjlVo2UbaL2EJ71mb2CCeRs/2qBpi4L/g4LUVc9+3lKQ6DTUZwJswfM7ainGrLO1+fOqa2g==}
@@ -10418,6 +10424,8 @@ snapshots:
   lan-network@0.1.7: {}
 
   leven@3.1.0: {}
+
+  libraw-wasm@1.6.0: {}
 
   lighthouse-logger@1.4.2:
     dependencies:

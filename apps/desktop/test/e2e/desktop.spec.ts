@@ -83,3 +83,32 @@ test("secure renderer, crash recovery, import, photo export, project save and lo
   expect(saved.document.timeline.tracks[0].clips).toHaveLength(1);
   expect(Object.values(saved.document.photos)[0]).toMatchObject({ edit: { basic: { exposure: 0.1 } } });
 });
+
+test("develops a camera RAW (DNG) locally with LibRaw WebAssembly and exports the known scene", async () => {
+  const page = await app.firstWindow();
+  // 240×160 RGGB DNG: red | 18% grey | blue (linear), see scripts/fixtures/make_dng.py.
+  const dng = resolve(__dirname, "../../../media-worker/test/fixtures/scene.dng");
+  const out = join(root, "scene-dev.png");
+  await page.getByRole("tab", { name: "Media" }).click();
+  await mockDialogs([dng], out);
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const tile = page.getByRole("button", { name: "Open scene.dng" });
+  await expect(tile).toContainText("RAW");
+  await tile.click();
+  await expect(page.getByRole("slider", { name: "Exposure" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Export image" });
+  await dlg.getByLabel("Format").selectOption("image/png");
+  await dlg.getByRole("button", { name: "Export" }).click();
+  await expect.poll(() => existsSync(out)).toBe(true);
+
+  // Decode with FFmpeg and sample the middle of each third.
+  const px = execFileSync("ffmpeg", ["-v", "error", "-i", out, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  expect(px.length).toBe(240 * 160 * 3);
+  const at = (x: number) => Array.from(px.subarray((80 * 240 + x) * 3, (80 * 240 + x) * 3 + 3));
+  const enc = (v: number) => Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255);
+  const expectNear = (got: number[], lin: number[]) => lin.forEach((l, i) => expect(Math.abs(got[i]! - enc(l)), `${got} vs ${lin.map(enc)}`).toBeLessThanOrEqual(4));
+  expectNear(at(40), [0.6, 0.1, 0.08]);
+  expectNear(at(120), [0.18, 0.18, 0.18]);
+  expectNear(at(200), [0.08, 0.15, 0.7]);
+});

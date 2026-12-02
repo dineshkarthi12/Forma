@@ -1,5 +1,4 @@
-import { linearToSrgb } from "@forma/color-engine";
-import type { RgbaImage, RgbaImage16 } from "@forma/image-engine";
+import { linearToSrgb16, linearToSrgb8, type LinearImage } from "@forma/image-engine";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFile, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -21,12 +20,7 @@ export function rawDevelopAvailable(): boolean {
   return available;
 }
 
-export interface LinearImage {
-  width: number;
-  height: number;
-  /** Interleaved RGB, linear light, 0–65535. */
-  data: Uint16Array;
-}
+export type { LinearImage };
 
 /** Parses a binary PPM (P6), 8- or 16-bit. */
 export function parsePpm(buf: Buffer): LinearImage {
@@ -65,39 +59,6 @@ export async function developRaw(file: string, dir: string): Promise<LinearImage
   return parsePpm(await readFile(`${input}.ppm`));
 }
 
-const ENCODE16 = (() => {
-  const t = new Uint8Array(65536);
-  for (let i = 0; i < 65536; i++) t[i] = Math.round(linearToSrgb(i / 65535) * 255);
-  return t;
-})();
-
-let ENCODE16TO16: Uint16Array | null = null;
-/** Linear 16-bit → 16-bit sRGB RGBA (for 16-bit exports; keeps the development's precision). */
-export function encodeSrgb16(img: LinearImage): RgbaImage16 {
-  if (!ENCODE16TO16) {
-    ENCODE16TO16 = new Uint16Array(65536);
-    for (let i = 0; i < 65536; i++) ENCODE16TO16[i] = Math.round(linearToSrgb(i / 65535) * 65535);
-  }
-  const n = img.width * img.height;
-  const out = new Uint16Array(n * 4);
-  for (let p = 0; p < n; p++) {
-    out[p * 4] = ENCODE16TO16[img.data[p * 3]!]!;
-    out[p * 4 + 1] = ENCODE16TO16[img.data[p * 3 + 1]!]!;
-    out[p * 4 + 2] = ENCODE16TO16[img.data[p * 3 + 2]!]!;
-    out[p * 4 + 3] = 65535;
-  }
-  return { width: img.width, height: img.height, data: out };
-}
-
-/** Linear 16-bit → 8-bit sRGB RGBA (input to the editing engine and preview encoder). */
-export function encodeSrgb8(img: LinearImage): RgbaImage {
-  const n = img.width * img.height;
-  const out = new Uint8ClampedArray(n * 4);
-  for (let p = 0; p < n; p++) {
-    out[p * 4] = ENCODE16[img.data[p * 3]!]!;
-    out[p * 4 + 1] = ENCODE16[img.data[p * 3 + 1]!]!;
-    out[p * 4 + 2] = ENCODE16[img.data[p * 3 + 2]!]!;
-    out[p * 4 + 3] = 255;
-  }
-  return { width: img.width, height: img.height, data: out };
-}
+/** Linear 16-bit → sRGB encoders, shared with the desktop RAW path (image-engine). */
+export const encodeSrgb8 = linearToSrgb8;
+export const encodeSrgb16 = linearToSrgb16;

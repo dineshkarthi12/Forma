@@ -13,7 +13,9 @@
     "package": "electron-vite build && electron-builder --config electron-builder.yml"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
     "@forma/api-client": "workspace:*",
+    "@forma/design-system": "workspace:*",
     "@forma/editor-core": "workspace:*",
     "@forma/editor-ui": "workspace:*",
     "@forma/image-engine": "workspace:*",
@@ -21,12 +23,11 @@
     "@forma/shared": "workspace:*",
     "@forma/ui": "workspace:*",
     "@forma/video-engine": "workspace:*",
-    "@fontsource-variable/inter": "5.3.0",
+    "libraw-wasm": "1.6.0",
     "lucide-react": "0.577.0",
     "react": "19.0.0",
     "react-dom": "19.0.0",
-    "zod": "3.25.76",
-    "@forma/design-system": "workspace:*"
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

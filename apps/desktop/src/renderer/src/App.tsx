@@ -6,6 +6,7 @@ import { Badge, Button, Dialog, EmptyState, LogoMark, ProgressBar, Select, Tabs,
 import { createTimeline, type Timeline } from "@forma/video-engine";
 import { FileImage, FileVideo, FolderOpen, Music, Save, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { developRaw, isRawName } from "./raw";
 
 interface LocalAsset {
   id: string;
@@ -104,7 +105,10 @@ export function App() {
     setPhotoId(a.id);
     setSource(null);
     setWs("photo");
-    try { setSource(await decodeBytes(await window.forma.readMedia(a.id))); } catch (e) { toast({ title: "Couldn't open image", description: (e as Error).message, tone: "danger" }); }
+    try {
+      const bytes = await window.forma.readMedia(a.id);
+      setSource(isRawName(a.name) ? await developRaw(bytes) : await decodeBytes(bytes));
+    } catch (e) { toast({ title: "Couldn't open image", description: (e as Error).message, tone: "danger" }); }
   };
 
   const onEdit = useCallback((edit: PhotoEdit) => {
@@ -149,7 +153,7 @@ export function App() {
                     <li key={a.id}>
                       <button type="button" aria-label={`Open ${a.name}`} onClick={() => (a.kind === "image" ? openPhoto(a) : setWs("video"))} className="w-full overflow-hidden rounded-lg border border-border bg-surface text-left hover:shadow-md">
                         <div className="flex aspect-[4/3] items-center justify-center bg-surface2">
-                          {a.kind === "image" ? <img src={a.url} alt="" className="h-full w-full object-cover" /> : a.kind === "video" ? <video src={a.url} muted preload="metadata" className="h-full w-full object-cover" /> : <Icon className="text-text-muted" />}
+                          {a.kind === "image" && isRawName(a.name) ? <span className="flex flex-col items-center gap-1 text-text-muted"><FileImage /><Badge>RAW</Badge></span> : a.kind === "image" ? <img src={a.url} alt="" className="h-full w-full object-cover" /> : a.kind === "video" ? <video src={a.url} muted preload="metadata" className="h-full w-full object-cover" /> : <Icon className="text-text-muted" />}
                         </div>
                         <div className="p-2"><p className="truncate text-body-sm font-medium">{a.name}</p><p className="text-caption text-text-secondary">{a.kind} · {formatBytes(a.sizeBytes)}{a.durationSec ? ` · ${a.durationSec.toFixed(1)}s` : ""}</p>
                           {a.probeError && <Badge tone="danger">Unreadable</Badge>}</div>

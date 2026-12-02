@@ -16,6 +16,8 @@ export default defineConfig({
     root: resolve(__dirname, "src/renderer"),
     plugins: [react()],
     worker: { format: "es" },
+    // libraw-wasm locates its worker and .wasm via import.meta.url; pre-bundling would break that.
+    optimizeDeps: { exclude: ["libraw-wasm"] },
     build: { rollupOptions: { input: resolve(__dirname, "src/renderer/index.html") } },
   },
 });
