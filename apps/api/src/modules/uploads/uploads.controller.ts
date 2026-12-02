@@ -129,6 +129,8 @@ export class UploadsController {
     }
     // file-type reports some TIFF-based RAW formats as image/tiff; trust the RAW extension only in that case.
     if (mime === "image/tiff" && ["cr2", "nef", "arw", "dng", "orf", "rw2", "raf"].includes(extOf(s.fileName))) kind = "RAW";
+    // DNG is TIFF-based and is sometimes sniffed as another RAW flavour; the container is still DNG.
+    if (kind === "RAW" && extOf(s.fileName) === "dng") mime = "image/x-adobe-dng";
     if (!kind || !mime) {
       await this.storage.delete(s.storageKey);
       await this.prisma.uploadSession.update({ where: { id }, data: { status: "ABORTED" } });

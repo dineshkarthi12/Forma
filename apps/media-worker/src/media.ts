@@ -5,6 +5,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { addUsage, downloadToTemp, withTempDir, type WorkerContext } from "./context";
+import { developRaw, encodeSrgb8, rawDevelopAvailable } from "./raw";
 
 const derivedKey = (workspaceId: string, assetId: string, name: string) => `${workspaceId}/derived/${assetId}/${name}`;
 
@@ -86,9 +87,20 @@ export async function processMedia(ctx: WorkerContext, assetId: string): Promise
         const tags = (await exifr.parse(src, { tiff: true }).catch(() => undefined)) as Record<string, number> | undefined;
         meta.width = tags?.ImageWidth ?? tags?.ExifImageWidth;
         meta.height = tags?.ImageHeight ?? tags?.ExifImageHeight;
-        // Honest limitation: no demosaic yet. Use the camera's embedded JPEG preview.
-        const embedded = await exifr.thumbnail(src).catch(() => undefined);
-        meta.rawPreview = embedded ? "embedded-jpeg" : "none";
+        if (rawDevelopAvailable()) {
+          // Real development (LibRaw): demosaic + camera WB → sRGB.
+          const dev = encodeSrgb8(await developRaw(src, dir));
+          meta.width = dev.width;
+          meta.height = dev.height;
+          meta.rawPreview = "developed";
+          const raw = { raw: { width: dev.width, height: dev.height, channels: 4 as const } };
+          const buf = Buffer.from(dev.data.buffer, dev.data.byteOffset, dev.data.byteLength);
+          keys.thumbKey = await put("thumb.jpg", await sharp(buf, raw).resize(480, 480, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer(), "image/jpeg");
+          keys.previewKey = await put("preview.jpg", await sharp(buf, raw).resize(2560, 2560, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer(), "image/jpeg");
+        }
+        // Fallback when LibRaw is not installed: the camera's embedded JPEG preview (labelled as such).
+        const embedded = keys.previewKey ? undefined : await exifr.thumbnail(src).catch(() => undefined);
+        if (!keys.previewKey) meta.rawPreview = embedded ? "embedded-jpeg" : "none";
         if (embedded) {
           const jpg = Buffer.from(embedded as Uint8Array);
           keys.thumbKey = await put("thumb.jpg", await sharp(jpg).rotate().resize(480, 480, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer(), "image/jpeg");

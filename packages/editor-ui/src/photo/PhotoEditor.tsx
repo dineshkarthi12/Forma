@@ -28,6 +28,11 @@ export interface PhotoEditorProps {
   onExport?: (blob: Blob, fileName: string) => Promise<void> | void;
   /** "color" swaps the adjustment panel for the colour workspace (wheels, scopes, hue curves). */
   mode?: "photo" | "color";
+  /**
+   * When set, Export renders on the server (e.g. RAW files: full-resolution
+   * development from the RAW instead of the editing preview).
+   */
+  onServerExport?: (opts: { format: "jpeg" | "png" | "webp"; quality: number }) => Promise<void>;
   /** Other images in the project, for shot matching in colour mode. */
   references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
@@ -51,7 +56,7 @@ function useHistory(h: History<PhotoEdit>) {
   );
 }
 
-export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport, mode = "photo", references = [] }: PhotoEditorProps) {
+export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, workerFactory, luts = [], toolbarExtra, onExport, onServerExport, mode = "photo", references = [] }: PhotoEditorProps) {
   const toast = useToast();
   const history = useMemo(() => new History<PhotoEdit>(initialEdit ?? defaultPhotoEdit(), { coalesceWindowMs: 1200 }), [source]); // eslint-disable-line react-hooks/exhaustive-deps
   const edit = useHistory(history);
@@ -357,7 +362,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         </aside>
       </div>
 
-      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} sourceName={sourceName}
+      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} sourceName={sourceName} serverExport={onServerExport}
         render={async () => {
           const r = await client.full(edit, lutText);
           if (!r) throw new Error("Render failed");
@@ -386,7 +391,8 @@ function defaultGrade() {
   };
 }
 
-function ExportDialog({ open, onClose, sourceName, render, onDone }: {
+function ExportDialog({ open, onClose, sourceName, render, onDone, serverExport }: {
+  serverExport?: (opts: { format: "jpeg" | "png" | "webp"; quality: number }) => Promise<void>;
   open: boolean;
   onClose: () => void;
   sourceName: string;
@@ -403,6 +409,11 @@ function ExportDialog({ open, onClose, sourceName, render, onDone }: {
     setBusy(true);
     setErr(null);
     try {
+      if (serverExport) {
+        await serverExport({ format: format === "image/jpeg" ? "jpeg" : format === "image/png" ? "png" : "webp", quality });
+        onClose();
+        return;
+      }
       const r = await render();
       const blob = await encodeImage({ width: r.width, height: r.height, data: r.data }, format, quality / 100);
       await onDone(blob, name);
@@ -414,7 +425,8 @@ function ExportDialog({ open, onClose, sourceName, render, onDone }: {
     }
   };
   return (
-    <Dialog open={open} onClose={() => !busy && onClose()} title="Export image" description="Renders your edit at full resolution."
+    <Dialog open={open} onClose={() => !busy && onClose()} title="Export image"
+      description={serverExport ? "Renders your edit at full resolution on FORMA servers, developed from the original RAW." : "Renders your edit at full resolution."}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} onClick={go}>Export</Button></>}>
       <div className="space-y-3">
         <Field label="Format">{(p) => (

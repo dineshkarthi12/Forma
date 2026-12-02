@@ -19,7 +19,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-inter
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-inter libraw-bin
       - run: |
           PGPASSWORD=forma psql -h localhost -U forma -c "CREATE DATABASE forma_test" -c "CREATE DATABASE forma_worker_test"
       - run: pnpm install --frozen-lockfile

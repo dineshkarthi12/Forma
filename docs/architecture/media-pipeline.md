@@ -16,10 +16,14 @@ Tone and colour work in linear light on Float32 buffers; the result is
 re-encoded to sRGB 8-bit. Previews are rendered on a down-scaled proxy in a
 Web Worker; export renders full resolution.
 
-**RAW:** browsers cannot decode camera RAW. Current support is the embedded
-JPEG preview inside TIFF-based RAW files (CR2, NEF, ARW, DNG). Real demosaic
-needs a native LibRaw adapter on desktop/server (`RawDecoder` interface,
-not yet implemented). The UI must label RAW files as "embedded preview".
+**RAW:** the media worker develops RAW files with LibRaw (`dcraw_emu -w -o 1
+-q 3 -4`: camera white balance, sRGB primaries, AHD demosaic, linear 16-bit).
+The PPM output is parsed directly and encoded to sRGB in our code, so no tool
+in between applies colour management. Previews come from this development;
+photo exports develop the RAW again at full resolution. Editing in the
+browser uses the 2560 px developed preview. If LibRaw is missing, the
+embedded camera JPEG is used and labelled. The engine currently works in
+8-bit sRGB after development; a 16-bit path is planned.
 
 ## Video (FORMA Video)
 

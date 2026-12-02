@@ -73,11 +73,18 @@ export function PhotoWorkspace({ projectId, mode }: { projectId: string; mode: "
   if (!source || !doc || !asset) return <div className="flex h-full items-center justify-center gap-2 text-body-sm text-text-secondary"><Spinner /> Opening photo…</div>;
   return (
     <div className="flex h-full flex-col">
-      {asset.kind === "RAW" && <Notice tone="warning" className="rounded-none">Editing the camera&apos;s embedded preview. Full RAW development is in development.</Notice>}
+      {asset.kind === "RAW" && ((asset.metadata as { rawPreview?: string }).rawPreview === "developed"
+        ? <Notice tone="info" className="rounded-none">RAW developed with LibRaw. You&apos;re editing a 2560 px preview; export renders full resolution from the RAW.</Notice>
+        : <Notice tone="warning" className="rounded-none">This server couldn&apos;t develop the RAW, so you&apos;re editing the camera&apos;s embedded preview.</Notice>)}
       {project.conflicts.length > 0 && <Notice tone="warning" className="rounded-none">Someone else edited this photo at the same time. Your version was kept; theirs is in version history.</Notice>}
       <div className="min-h-0 flex-1">
         <PhotoEditor key={mode} mode={mode} source={source} sourceName={asset.name} initialEdit={doc.photos[assetId]?.edit} onEditChange={onEditChange}
           workerFactory={createRenderWorker} luts={luts} references={references}
+          onServerExport={asset.kind === "RAW" ? async (o) => {
+            await project.saveNow();
+            await api.createPhotoExport(projectId, { assetId: asset.id, format: o.format, quality: o.quality });
+            router.push(`/app/projects/${projectId}?tab=exports`);
+          } : undefined}
           toolbarExtra={<>
             <Tabs label="Workspace" size="sm" value={mode} onChange={async (m) => {
                 await project.saveNow(); // flush before the other workspace loads the head version

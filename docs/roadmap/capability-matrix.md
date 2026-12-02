@@ -12,7 +12,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | --- | --- | --- | --- | --- |
 | Import JPEG/PNG/WebP/TIFF/AVIF | ✅ | ✅ | ✅ upload | api `uploads…sniffs the real type`; desktop E2E |
 | EXIF metadata (camera, lens, ISO, aperture, shutter, date), orientation | ✅ (S) | ⬜ | ✅ (S) | media-worker `extracts EXIF, honours orientation` |
-| Camera RAW | 🟡 | ⬜ | 🟡 | Embedded JPEG preview only (labelled "RAW · preview"); no demosaic — LibRaw adapter planned (M8) |
+| Camera RAW development | ✅ (S) | ⬜ | ✅ (S) | LibRaw on the media worker (AHD demosaic, camera WB, sRGB, linear 16-bit → our sRGB encode): previews from the real development; full-res export developed from the RAW. Verified with a real Bayer DNG (scene reproduced within 1%) + web E2E. Editing in the browser uses a 2560 px developed preview. Falls back to the embedded JPEG (labelled) if LibRaw is absent. Desktop/offline RAW: planned (libraw-wasm) |
 | HEIC | ⛔ server decode | ⬜ | upload only | sharp prebuilt lacks HEVC; asset marked FAILED with reason |
 | White balance, exposure (+ highlight shoulder), contrast, highlights, shadows, whites, blacks | ✅ | ✅ | 🟡 | image-engine tests; web/desktop E2E; mobile: same engine on a 720 px proxy, bundled — not run on a device |
 | Tone curves RGB/R/G/B (monotone) | ✅ | ✅ | ⬜ | color-engine `curves`; image-engine |

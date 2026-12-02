@@ -3,8 +3,8 @@ import { formatTimecode, type MediaAssetDto } from "@forma/shared";
 import { Badge, Button, Card, EmptyState, ErrorState, Notice, ProgressBar, Select, Skeleton, Tabs, Textarea, useToast } from "@forma/ui";
 import { Check, Clapperboard, Copy, Download, Image as ImageIcon, MessageSquare } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useState } from "react";
 import { AssetTile, UploadDropzone } from "@/components/app/media";
 import { STATUS_TONE, statusLabel } from "@/components/app/projects";
 import { api, errorMessage } from "@/lib/api";
@@ -12,10 +12,19 @@ import { useAsync, usePoll } from "@/lib/hooks";
 import { useRealtimeEvent } from "@/lib/realtime";
 
 export default function ProjectPage() {
+  return (
+    <Suspense>
+      <ProjectPageInner />
+    </Suspense>
+  );
+}
+
+function ProjectPageInner() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const toast = useToast();
-  const [tab, setTab] = useState<"media" | "review" | "versions" | "exports">("media");
+  const initialTab = useSearchParams().get("tab") as "media" | "review" | "versions" | "exports" | null;
+  const [tab, setTab] = useState<"media" | "review" | "versions" | "exports">(initialTab ?? "media");
   const project = useAsync(() => api.project(id), [id]);
   const wid = project.data?.workspaceId;
   // Only fetch media once the project (and therefore its workspace) is known.

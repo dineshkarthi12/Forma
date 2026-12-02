@@ -2,7 +2,10 @@ import { parseCube } from "@forma/color-engine";
 import { defaultPhotoEdit, downscale, renderPhoto } from "@forma/image-engine";
 import { parseDocument } from "@forma/project-core";
 import sharp from "sharp";
-import { addUsage, type WorkerContext } from "./context";
+import { addUsage, withTempDir, type WorkerContext } from "./context";
+import { developRaw, encodeSrgb8, rawDevelopAvailable } from "./raw";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -33,13 +36,25 @@ export async function processPhotoExport(ctx: WorkerContext, exportJobId: string
       const l = await ctx.prisma.mediaAsset.findFirst({ where: { id: edit.lutAssetId, workspaceId: job.workspaceId, deletedAt: null } });
       if (l) lut = parseCube((await readAll((await ctx.storage.get(l.originalKey)).body)).toString("utf8"));
     }
-    const key = asset.kind === "RAW" ? asset.previewKey : asset.originalKey;
-    if (!key) throw new Error("No decodable image for this asset");
-    const input = await readAll((await ctx.storage.get(key)).body);
-    const { data, info } = await sharp(input, { limitInputPixels: 300_000_000 }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let source;
+    if (asset.kind === "RAW" && rawDevelopAvailable()) {
+      // Full-resolution development from the RAW itself (not the preview).
+      const raw = await readAll((await ctx.storage.get(asset.originalKey)).body);
+      source = await withTempDir(async (dir) => {
+        const file = join(dir, asset.name.replace(/[^\w.-]/g, "_"));
+        await writeFile(file, raw);
+        return encodeSrgb8(await developRaw(file, dir));
+      });
+    } else {
+      const key = asset.kind === "RAW" ? asset.previewKey : asset.originalKey;
+      if (!key) throw new Error("No decodable image for this asset");
+      const input = await readAll((await ctx.storage.get(key)).body);
+      const { data, info } = await sharp(input, { limitInputPixels: 300_000_000 }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      source = { width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+    }
     await ctx.prisma.exportJob.update({ where: { id: job.id }, data: { progress: 0.3 } });
     await emit("RUNNING", 0.3);
-    let out = renderPhoto({ width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) }, edit, { lut });
+    let out = renderPhoto(source, edit, { lut });
     if (params.maxEdge && Math.max(out.width, out.height) > params.maxEdge) out = downscale(out, params.maxEdge);
     await emit("RUNNING", 0.85);
     const img = sharp(Buffer.from(out.data.buffer, out.data.byteOffset, out.data.byteLength), { raw: { width: out.width, height: out.height, channels: 4 } });

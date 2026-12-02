@@ -1,6 +1,9 @@
 # Development setup
 
-Requirements: Node 22+, pnpm 10, PostgreSQL 16, Redis 7, FFmpeg/ffprobe on PATH.
+Requirements: Node 22+, pnpm 10, PostgreSQL 16, Redis 7, FFmpeg/ffprobe and
+LibRaw's `dcraw_emu` on PATH (Debian/Ubuntu: `apt-get install ffmpeg libraw-bin`;
+macOS: `brew install ffmpeg libraw`). Without LibRaw the worker falls back to
+embedded RAW previews. `DCRAW_EMU_PATH` overrides the binary location.
 `infrastructure/docker/docker-compose.yml` starts Postgres, Redis and MinIO.
 
 ```bash
