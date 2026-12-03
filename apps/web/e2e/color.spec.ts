@@ -18,6 +18,12 @@ test("colour workspace: wheels, scopes, shot match, persisted grade", async ({ p
   await expect(page).toHaveURL(/\/color\?asset=/);
 
   await expect(page.getByRole("img", { name: "Waveform of the graded image" })).toBeVisible({ timeout: 30_000 });
+  // The whole photo stays visible above the scopes panel (regression: it used to be clipped).
+  await expect.poll(async () => {
+    const img = (await page.locator('canvas[aria-label="Edited image"]').boundingBox())!;
+    const scopes = (await page.getByLabel("Scopes").boundingBox())!;
+    return img.y + img.height <= scopes.y + 1 && img.height > 100;
+  }).toBe(true);
   const gain = page.getByRole("slider", { name: "Gain", exact: true });
   await gain.focus();
   await page.keyboard.press("Shift+ArrowRight");

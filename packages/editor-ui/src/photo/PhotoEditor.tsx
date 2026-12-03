@@ -87,6 +87,16 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const [exportOpen, setExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The canvas fits the space actually available (the colour workspace shares it with scopes).
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setStage({ w: e!.contentRect.width, h: e!.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
   const lutText = luts.find((l) => l.id === current.lutAssetId)?.text ?? null;
 
   // load source into the worker
@@ -274,11 +284,11 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
 
         {/* canvas */}
         <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-6">
+        <div ref={stageRef} className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden bg-canvas p-6">
           {!ready && <div className="flex items-center gap-2 text-body-sm text-text-secondary"><Spinner /> Preparing image…</div>}
           {ready && (
             <div className="relative max-h-full max-w-full">
-              <canvas ref={canvasRef} className="block max-h-[calc(100vh-180px)] max-w-full object-contain shadow-md" aria-label={compare ? "Original image" : "Edited image"} />
+              <canvas ref={canvasRef} className="block max-w-full object-contain shadow-md" style={stage ? { maxHeight: Math.max(120, stage.h), maxWidth: Math.max(120, stage.w) } : { maxHeight: "calc(100vh - 180px)" }} aria-label={compare ? "Original image" : "Edited image"} />
               {tool === "crop" && rendered && !compare && (
                 <CropOverlay crop={current.geometry.crop} aspect={(() => {
                   const a = ASPECTS.find((x) => x.id === aspect)!;
