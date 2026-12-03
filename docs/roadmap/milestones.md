@@ -13,7 +13,7 @@ capability: [capability-matrix.md](capability-matrix.md).
 | 5 | Backend & cloud foundation | ✅ | 19 API e2e tests on Postgres; workers 9 tests; S3 adapter untested live |
 | 6 | Photo editing MVP | ✅ | image-engine 21 tests; web E2E edit→persist→export |
 | 7 | Video editing MVP | ✅ | video-engine 29 tests (4 real FFmpeg renders); web E2E cloud render. Captions track (SRT/VTT, burn-in) ✅ |
-| 8 | Advanced media engine | 🟡 | GPU (WebGL2) live preview ✅; RAW development with LibRaw on the server ✅; 16-bit pipeline + PNG/TIFF export ✅; desktop RAW (LibRaw WebAssembly) ✅; layers + masks + blend modes ✅; heal/clone ✅; text & shapes ✅; image layers ✅. 16-bit sources, desktop 16-bit export, desktop proxies pending |
+| 8 | Advanced media engine | 🟡 | GPU (WebGL2) live preview ✅; RAW development with LibRaw on the server ✅; 16-bit pipeline + PNG/TIFF export ✅; desktop RAW (LibRaw WebAssembly) ✅; layers + masks + blend modes ✅; heal/clone ✅; text & shapes ✅; image layers ✅; Tamil text shaping ✅. 16-bit sources, desktop 16-bit export, desktop proxies pending |
 | 9 | Colour & motion | 🟡 | Colour ✅ (workspace, scopes, shot match, clip grades in preview + render). Motion: keyframes + graph editor ✅ (all transform properties render per frame); shapes, masks, tracking pending |
 | 10 | AI Studio | 🟡 | Queue/UI/adapters done; live provider verification needs keys |
 | 11 | Collaboration & sync | 🟡 | Teams, roles, comments, approvals, review links, versions/merge, realtime WebSockets done; invite email delivery and presence pending |

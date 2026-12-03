@@ -7,6 +7,7 @@ import { encodePng16, encodeTiff16 } from "./encode16";
 import { developRaw, encodeSrgb16, encodeSrgb8, rawDevelopAvailable, type LinearImage } from "./raw";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { enableTextShaping } from "@forma/image-engine/shaping";
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -27,6 +28,7 @@ export async function processPhotoExport(ctx: WorkerContext, exportJobId: string
   await ctx.prisma.exportJob.update({ where: { id: job.id }, data: { status: "RUNNING", progress: 0.05, error: null } });
   await emit("RUNNING", 0.05);
   try {
+    await enableTextShaping(); // Tamil text in overlays (HarfBuzz); falls back to unshaped glyphs if unavailable
     const params = (job.params ?? {}) as { quality?: number; maxEdge?: number };
     const asset = await ctx.prisma.mediaAsset.findFirst({ where: { id: job.assetId, workspaceId: job.workspaceId, deletedAt: null } });
     if (!asset) throw new Error("The photo no longer exists");

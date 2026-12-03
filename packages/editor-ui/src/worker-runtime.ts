@@ -48,5 +48,7 @@ export function createRenderHandler(post: (m: FromWorker, t?: Transferable[]) =>
 
 export function installRenderWorker(scope: WorkerScope): void {
   const handle = createRenderHandler((m, t) => scope.postMessage(m, t));
-  scope.onmessage = (e) => handle(e.data);
+  // Complex-script shaping (HarfBuzz/WebAssembly) loads once; messages wait for it, in order.
+  const shaping = import("@forma/image-engine/shaping").then((m) => m.enableTextShaping()).catch(() => false);
+  scope.onmessage = (e) => void shaping.then(() => handle(e.data));
 }

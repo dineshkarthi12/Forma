@@ -82,7 +82,7 @@ export interface PhotoEdit {
   overlays: OverlayItem[];
 }
 
-export const OVERLAY_FONTS = ["inter", "inter-bold", "playfair", "mono"] as const;
+export const OVERLAY_FONTS = ["inter", "inter-bold", "playfair", "mono", "tamil", "tamil-bold"] as const;
 export type OverlayFont = (typeof OVERLAY_FONTS)[number];
 
 interface OverlayBase {

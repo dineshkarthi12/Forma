@@ -5,7 +5,8 @@ const isDev = process.env.NODE_ENV !== "production";
 const csp = [
   "default-src 'self'",
   // Next.js injects inline bootstrap scripts; dev additionally needs eval for HMR.
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval': HarfBuzz (WebAssembly) shapes Tamil text in the photo editor and its render worker.
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' blob: data: ${API}`,
   `media-src 'self' blob: ${API}`,
@@ -22,6 +23,11 @@ export default {
   reactStrictMode: true,
   poweredByHeader: false,
   output: "standalone",
+  webpack(config, { isServer }) {
+    // harfbuzzjs's Emscripten loader has a Node-only branch (import("module")); browsers never take it.
+    if (!isServer) config.resolve.fallback = { ...config.resolve.fallback, module: false, fs: false, path: false, url: false };
+    return config;
+  },
   async rewrites() {
     // Same-origin proxy so the session cookie stays first-party and HttpOnly.
     return [{ source: "/api/:path*", destination: `${API}/:path*` }];

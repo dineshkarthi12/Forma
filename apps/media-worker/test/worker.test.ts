@@ -239,6 +239,30 @@ describe("photo export", () => {
     expect(at(300, 100)).toEqual([100, 100, 100]);
   });
 
+  it("shapes Tamil text in server exports (HarfBuzz)", async () => {
+    const png = await sharp({ create: { width: 600, height: 200, channels: 3, background: { r: 30, g: 30, b: 30 } } }).png().toBuffer();
+    const a = await addAsset("tamil.png", "IMAGE", "image/png", png);
+    const p = await prisma.project.create({ data: { workspaceId, name: "Tamil", kind: "PHOTO", createdById: userId, headVersion: 1 } });
+    const { createTextOverlay, defaultPhotoEdit, patchPhotoEdit, renderPhoto, setTextShaper } = await import("@forma/image-engine");
+    const text = { ...createTextOverlay("கொண்டாட்டம்"), font: "inter-bold" as const, size: 0.25, shadow: { ...createTextOverlay().shadow, enabled: false } };
+    const edit = patchPhotoEdit(defaultPhotoEdit(), { overlays: [text] });
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: { [a.id]: { assetId: a.id, edit, modifiedAt: 1 } }, activePhotoId: a.id, timeline: null } as object, client: "web", authorId: userId } });
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "tamil.png", version: 1, assetId: a.id } });
+    await processPhotoExport(ctx, job.id);
+    const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    const { data } = await sharp(await streamToBuffer((await storage.get(done.outputKey!)).body)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    // Same edit rendered here with and without shaping: the export matches the shaped one.
+    const base = { width: 600, height: 200, data: new Uint8ClampedArray(600 * 200 * 4).fill(30).map((v, i) => (i % 4 === 3 ? 255 : v)) };
+    const shaped = renderPhoto(base, edit);
+    const shaper = (globalThis as Record<symbol, unknown>)[Symbol.for("forma.image-engine.textShaper")];
+    setTextShaper(null);
+    const unshaped = renderPhoto(base, edit);
+    setTextShaper(shaper as never);
+    const diff = (x: Uint8ClampedArray) => { let d = 0; for (let i = 0; i < x.length; i += 4) d += Math.abs(x[i]! - data[i]!); return d / (x.length / 4); };
+    expect(diff(shaped.data)).toBeLessThan(0.5);
+    expect(diff(unshaped.data)).toBeGreaterThan(2);
+  });
+
   it("fails cleanly for missing photos", async () => {
     const p = await prisma.project.findFirstOrThrow({ where: { name: "Stills" } });
     const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "x.png", version: 1, assetId: "missing" } });

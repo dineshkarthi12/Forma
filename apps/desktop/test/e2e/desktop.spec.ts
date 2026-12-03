@@ -116,3 +116,39 @@ test("develops a camera RAW (DNG) locally with LibRaw WebAssembly and exports th
   expectNear(at(120), [0.18, 0.18, 0.18]);
   expectNear(at(200), [0.08, 0.15, 0.7]);
 });
+
+test("shapes Tamil text offline (HarfBuzz WebAssembly) exactly like the engine", async () => {
+  const page = await app.firstWindow();
+  const png = join(root, "plate.png");
+  execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x2E5E6A:s=900x600", "-frames:v", "1", png]);
+  const out = join(root, "plate-tamil.png");
+  await page.getByRole("tab", { name: "Media" }).click();
+  await mockDialogs([png], out);
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByRole("button", { name: "Open plate.png" }).click();
+  await page.getByRole("button", { name: "Text & shapes" }).click();
+  await expect(page.getByRole("application", { name: "Text and shapes" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Add text" }).click();
+  const TEXT = "கொண்டாட்டம்";
+  await page.getByLabel("Text content").fill(TEXT);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Export image" });
+  await dlg.getByLabel("Format").selectOption("image/png");
+  await dlg.getByRole("button", { name: "Export" }).click();
+  await expect.poll(() => existsSync(out)).toBe(true);
+
+  const sharp = (await import("sharp")).default;
+  const eng = await import("@forma/image-engine");
+  const { enableTextShaping } = await import("@forma/image-engine/shaping");
+  const decode = async (p: string) => {
+    const { data, info } = await sharp(p).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+  };
+  const exported = await decode(out);
+  const edit = eng.patchPhotoEdit(eng.defaultPhotoEdit(), { overlays: [eng.createTextOverlay(TEXT)] });
+  expect(await enableTextShaping()).toBe(true);
+  const expected = eng.renderPhoto(await decode(png), edit);
+  let d = 0;
+  for (let i = 0; i < expected.data.length; i += 4) d += Math.abs(expected.data[i]! - exported.data[i]!);
+  expect(d / (expected.data.length / 4)).toBeLessThan(0.5);
+});

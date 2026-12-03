@@ -37,7 +37,32 @@ export function overlayFont(key: OverlayFont): ParsedFont {
   }
   return f;
 }
-export const OVERLAY_FONT_LABELS: Record<OverlayFont, string> = { inter: "Inter", "inter-bold": "Inter Bold", playfair: "Playfair Display", mono: "JetBrains Mono" };
+export const OVERLAY_FONT_LABELS: Record<OverlayFont, string> = {
+  inter: "Inter", "inter-bold": "Inter Bold", playfair: "Playfair Display", mono: "JetBrains Mono", tamil: "Noto Sans Tamil", "tamil-bold": "Noto Sans Tamil Bold",
+};
+
+/** Where characters missing from a font are taken from (Tamil ↔ Latin). */
+const FALLBACK: Record<OverlayFont, OverlayFont> = {
+  inter: "tamil", "inter-bold": "tamil-bold", playfair: "tamil-bold", mono: "tamil", tamil: "inter", "tamil-bold": "inter-bold",
+};
+/** Fonts whose runs need OpenType shaping (complex scripts). */
+const SHAPED_FONTS = new Set<OverlayFont>(["tamil", "tamil-bold"]);
+
+/** Shaped glyphs in font units, relative to the run start (y up). */
+export interface ShapedRun { glyphs: Array<{ glyph: number; x: number; y: number }>; advance: number }
+export type TextShaper = (font: OverlayFont, text: string) => ShapedRun;
+// Shared through globalThis so the separately bundled shaping entry and the core engine see one registry.
+const SHAPER = Symbol.for("forma.image-engine.textShaper");
+const registry = globalThis as unknown as Record<symbol, TextShaper | null | undefined>;
+/**
+ * Installs a complex-script shaper (HarfBuzz, see `@forma/image-engine/shaping`).
+ * Without one, Tamil and similar scripts render glyph-by-glyph (legible but
+ * without conjuncts and vowel-sign reordering).
+ */
+export function setTextShaper(s: TextShaper | null): void {
+  registry[SHAPER] = s;
+}
+export const textShapingAvailable = () => !!registry[SHAPER];
 
 // ── layout ───────────────────────────────────────────────────────────
 
@@ -48,9 +73,27 @@ export interface TextLayout {
   /** Box top-left relative to the anchor (before rotation), px. */
   left: number;
   top: number;
-  glyphs: Array<{ glyph: number; x: number; baseline: number }>;
+  /** Glyphs with their own font and scale (runs may fall back to another font). */
+  glyphs: Array<{ glyph: number; x: number; baseline: number; font: ParsedFont; scale: number }>;
   scale: number;
   font: ParsedFont;
+}
+
+type Run = { key: OverlayFont; text: string };
+/** Splits a line into runs by which font has the characters (chosen font first, then its fallback). */
+function fontRuns(line: string, key: OverlayFont): Run[] {
+  const primary = overlayFont(key), alt = FALLBACK[key], altFont = overlayFont(alt);
+  const runs: Run[] = [];
+  for (const ch of Array.from(line)) {
+    const cp = ch.codePointAt(0)!;
+    const prev = runs[runs.length - 1];
+    // Whitespace and marks join the current run, so clusters never split.
+    const join = prev && (/\s/.test(ch) || (cp >= 0x0300 && cp <= 0x036f) || (cp >= 0x0b82 && cp <= 0x0bcd && prev.key === alt));
+    const k = join ? prev.key : primary.glyphIndex(cp) || !altFont.glyphIndex(cp) ? key : alt;
+    if (prev && prev.key === k) prev.text += ch;
+    else runs.push({ key: k, text: ch });
+  }
+  return runs;
 }
 
 /** Lays out a text overlay for an output whose short edge is `S` px. */
@@ -61,15 +104,29 @@ export function layoutText(t: TextOverlay, S: number): TextLayout {
   const lines = t.text.split("\n");
   const adv = t.lineHeight * size;
   const lineGlyphs = lines.map((line) => {
-    const gs: Array<{ glyph: number; x: number }> = [];
-    let pen = 0, prevCp = -1;
-    for (const ch of Array.from(line)) {
-      const cp = ch.codePointAt(0)!;
-      const g = font.glyphIndex(cp);
-      if (prevCp >= 0) pen += font.kerning(prevCp, cp) * scale + t.letterSpacing * size;
-      gs.push({ glyph: g, x: pen });
-      pen += font.advance(g) * scale;
-      prevCp = cp;
+    const gs: Array<{ glyph: number; x: number; y: number; font: ParsedFont; scale: number }> = [];
+    let pen = 0;
+    let prevCp = -1;
+    for (const run of fontRuns(line, t.font)) {
+      const rf = overlayFont(run.key);
+      const rs = size / rf.unitsPerEm;
+      const shaper = registry[SHAPER];
+      if (SHAPED_FONTS.has(run.key) && shaper) {
+        if (gs.length) pen += t.letterSpacing * size;
+        const shaped = shaper(run.key, run.text);
+        for (const g of shaped.glyphs) gs.push({ glyph: g.glyph, x: pen + g.x * rs, y: -g.y * rs, font: rf, scale: rs });
+        pen += shaped.advance * rs;
+        prevCp = -1;
+        continue;
+      }
+      for (const ch of Array.from(run.text)) {
+        const cp = ch.codePointAt(0)!;
+        const g = rf.glyphIndex(cp);
+        if (gs.length) pen += (prevCp >= 0 && run.key === t.font ? rf.kerning(prevCp, cp) * rs : 0) + t.letterSpacing * size;
+        gs.push({ glyph: g, x: pen, y: 0, font: rf, scale: rs });
+        pen += rf.advance(g) * rs;
+        prevCp = cp;
+      }
     }
     return { gs, width: pen };
   });
@@ -82,7 +139,7 @@ export function layoutText(t: TextOverlay, S: number): TextLayout {
   lineGlyphs.forEach((l, i) => {
     const off = t.align === "left" ? 0 : t.align === "center" ? (width - l.width) / 2 : width - l.width;
     const baseline = top + font.ascender * scale + i * adv;
-    for (const g of l.gs) glyphs.push({ glyph: g.glyph, x: left + off + g.x, baseline });
+    for (const g of l.gs) glyphs.push({ glyph: g.glyph, x: left + off + g.x, baseline: baseline + g.y, font: g.font, scale: g.scale });
   });
   return { width, height, left, top, glyphs, scale, font };
 }
@@ -121,10 +178,10 @@ function textPaints(t: TextOverlay, outW: number, outH: number): Paint[] {
   const ax = t.x * outW, ay = t.y * outH;
   const polys: Poly[] = [];
   for (const g of l.glyphs) {
-    const cs = l.font.contours(g.glyph);
+    const cs = g.font.contours(g.glyph);
     if (!cs.length) continue;
     polys.push(...flattenContours(cs, (fx, fy) => {
-      const lx = g.x + fx * l.scale, ly = g.baseline - fy * l.scale;
+      const lx = g.x + fx * g.scale, ly = g.baseline - fy * g.scale;
       return [ax + lx * c - ly * s, ay + lx * s + ly * c];
     }));
   }

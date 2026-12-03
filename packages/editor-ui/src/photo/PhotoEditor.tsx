@@ -132,6 +132,13 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
       }, () => setLayerImages((m) => ({ ...m, [id]: "missing" }))).finally(() => loadingImages.current.delete(id));
     }
   }, [imageIds.join("|"), references, client]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Tamil (complex-script) text shaping for overlays drawn on this thread (GPU frames, handles).
+  const [shaping, setShaping] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    import("@forma/image-engine/shaping").then((m) => m.enableTextShaping()).then((ok) => alive && setShaping(ok), () => undefined);
+    return () => { alive = false; };
+  }, []);
   const imagesKey = Object.entries(layerImages).filter(([, v]) => v !== "missing").map(([k]) => k).sort().join(",");
 
   // GPU preview (WebGL2) for instant feedback while dragging; null = unavailable.
@@ -147,7 +154,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const lutObj = useMemo(() => { try { return lutText ? parseCube(lutText) : null; } catch { return null; } }, [lutText]);
   const [gpuMs, setGpuMs] = useState<number | null>(null);
   // Identity of what should be on screen; CPU results are painted only when they match it.
-  const viewKey = `${tool}|${lutText?.length ?? 0}|${imagesKey}|${JSON.stringify(current)}`;
+  const viewKey = `${tool}|${lutText?.length ?? 0}|${imagesKey}|${shaping}|${JSON.stringify(current)}`;
   const cpuCurrent = !!rendered && rendered.key === viewKey;
   const gpuShowing = !!gpu && ready && !compare && !cpuCurrent;
   useEffect(() => {
@@ -161,7 +168,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
     ctx.drawImage(out, 0, 0);
     // Text & shapes come from the engine's own rasteriser, drawn over the GPU frame (cached per layout).
     if (tool !== "crop" && current.overlays.length) {
-      const key = `${out.width}x${out.height}|${JSON.stringify(current.overlays)}`;
+      const key = `${out.width}x${out.height}|${shaping}|${JSON.stringify(current.overlays)}`;
       if (overlayCache.current?.key !== key) {
         const oc = document.createElement("canvas");
         oc.width = out.width; oc.height = out.height;
@@ -171,7 +178,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
       ctx.drawImage(overlayCache.current.canvas, 0, 0);
     }
     setGpuMs(performance.now() - t0);
-  }, [gpu, ready, compare, current, tool, lutObj]);
+  }, [gpu, ready, compare, current, tool, lutObj, shaping]);
   const gpuLive = !!gpu && draft !== null && !compare;
 
   // CPU render (latest wins): authoritative result incl. detail; skipped mid-drag when the GPU is drawing.
@@ -186,7 +193,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
     return () => {
       alive = false;
     };
-  }, [client, ready, current, draft, tool, lutText, gpuLive, imagesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [client, ready, current, draft, tool, lutText, gpuLive, imagesKey, shaping]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     onEditChange?.(edit);
