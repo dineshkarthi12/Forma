@@ -1,5 +1,5 @@
 import { bakeLut3D, compileGrade, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
-import { resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
+import { cuesAt, resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
 import { LutGL } from "./lut-gl";
 import { useEffect, useReducer, useRef } from "react";
 
@@ -19,6 +19,41 @@ export interface PlayableAsset {
  * frame resolution as the renderer. Media elements are pooled per asset.
  * Limitation: reversed clips preview as stills while playing (export is exact).
  */
+/**
+ * Draws the captions active at `frame`, styled like the FFmpeg burn-in
+ * (Inter Bold, 62% black box, 6% margin, sized from the frame height).
+ */
+export function drawCaptions(ctx: CanvasRenderingContext2D, W: number, H: number, timeline: Timeline, frame: number) {
+  const track = timeline.captions;
+  const cues = cuesAt(track, frame);
+  if (!track || !cues.length) return;
+  const st = track.style;
+  const size = st.size * H;
+  const pad = size * 0.18, lineH = size * 1.2, margin = H * 0.06;
+  ctx.save();
+  ctx.font = `700 ${size}px Inter, "Inter Variable", system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const lines = cues.flatMap((c) => c.text.trim().split("\n"));
+  const blockH = lines.length * lineH;
+  let y = st.position === "top" ? margin + lineH / 2 : H - margin - blockH + lineH / 2;
+  for (const line of lines) {
+    const w = ctx.measureText(line).width;
+    if (st.box) {
+      ctx.fillStyle = "rgba(0,0,0,0.62)";
+      ctx.fillRect(W / 2 - w / 2 - pad, y - lineH / 2, w + pad * 2, lineH);
+    } else {
+      ctx.lineWidth = Math.max(1, size * 0.12);
+      ctx.strokeStyle = "rgba(0,0,0,0.85)";
+      ctx.strokeText(line, W / 2, y);
+    }
+    ctx.fillStyle = st.color;
+    ctx.fillText(line, W / 2, y);
+    y += lineH;
+  }
+  ctx.restore();
+}
+
 export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: Timeline; frame: number; playing: boolean; assets: PlayableAsset[] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pool = useRef(new Map<string, HTMLVideoElement | HTMLImageElement>());
@@ -134,6 +169,7 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
       }
       ctx.restore();
     }
+    drawCaptions(ctx, c.width, c.height, timeline, frame);
     for (const el of pool.current.values()) if (el instanceof HTMLVideoElement && !active.has(el) && !el.paused) el.pause();
   });
 

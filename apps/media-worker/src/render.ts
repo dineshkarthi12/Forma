@@ -5,6 +5,10 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { addUsage, downloadToTemp, withTempDir, type WorkerContext } from "./context";
+import { embeddedFontBytes } from "@forma/image-engine";
+
+/** Burned-in captions use the editor's caption font (bundled Inter Bold, OFL). */
+const CAPTION_FONT = { family: "Inter", file: "Inter-Bold.ttf", data: embeddedFontBytes("inter-bold") };
 
 /**
  * Renders a project's timeline (at the version recorded on the export job)
@@ -47,7 +51,7 @@ export async function processRender(ctx: WorkerContext, exportJobId: string): Pr
       const preset = EXPORT_PRESETS[job.preset as ExportPresetId];
       if (!preset) throw new Error(`Unknown export preset ${job.preset}`);
       const output = join(dir, `out.${preset.ext}`);
-      const compiled = compileFfmpegRender(doc.timeline, (id) => sources.get(id), { preset: job.preset as ExportPresetId, output, workDir: dir });
+      const compiled = compileFfmpegRender(doc.timeline, (id) => sources.get(id), { preset: job.preset as ExportPresetId, output, workDir: dir, captionFont: CAPTION_FONT });
       let last = 0;
       await runRender(compiled, {
         workDir: dir,

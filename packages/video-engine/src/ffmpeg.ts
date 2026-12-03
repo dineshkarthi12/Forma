@@ -1,4 +1,5 @@
 import { bakeLut3D, compileGrade, formatCube, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
+import { captionsToAss } from "./captions";
 import { evaluateProperty } from "./keyframes";
 import { clipEnd, sourceSpan, timelineDuration } from "./ops";
 import { EditError, type AnimatableProperty, type Clip, type Timeline } from "./types";
@@ -31,6 +32,8 @@ export type ExportPresetId = keyof typeof EXPORT_PRESETS;
 export interface CompileOptions {
   preset: ExportPresetId;
   output: string;
+  /** TrueType font for burned-in captions (the editor's caption font); libass falls back to a system font otherwise. */
+  captionFont?: { family: string; file: string; data: Uint8Array };
   /** Directory for generated helper files (title text). */
   workDir: string;
   /** Render only [inFrame, outFrame). Defaults to the whole timeline. */
@@ -39,7 +42,7 @@ export interface CompileOptions {
 
 export interface CompiledRender {
   args: string[];
-  files: Array<{ name: string; content: string }>;
+  files: Array<{ name: string; content: string | Uint8Array }>;
   durationSec: number;
   /** Features the renderer approximated or ignored — shown to the user, never hidden. */
   warnings: string[];
@@ -242,7 +245,16 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
       }
     }
     const finalScale = preset.height && H > preset.height ? `,scale=-2:${preset.height}` : "";
-    graph.push(`[${lastV}]format=yuv420p${finalScale},trim=duration=${num(total)}[vout]`);
+    // Captions burn in at sequence resolution (before any preset downscale), timed from the render's in-point.
+    let subs = "";
+    const ass = captionsToAss(tl, inF, outF, opts.captionFont?.family ?? "Inter");
+    if (ass) {
+      files.push({ name: "captions.ass", content: ass });
+      if (opts.captionFont) files.push({ name: opts.captionFont.file, content: opts.captionFont.data });
+      else warnings.add("Burned-in captions use a system font (no caption font supplied)");
+      subs = `subtitles=filename='${escapePath(`${opts.workDir}/captions.ass`)}':fontsdir='${escapePath(opts.workDir)}',`;
+    }
+    graph.push(`[${lastV}]${subs}format=yuv420p${finalScale},trim=duration=${num(total)}[vout]`);
   }
 
   // ── audio ────────────────────────────────────────────────────────

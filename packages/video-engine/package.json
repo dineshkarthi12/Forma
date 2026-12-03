@@ -40,5 +40,8 @@
   },
   "dependencies": {
     "@forma/color-engine": "workspace:*"
+  },
+  "devDependencies": {
+    "@forma/image-engine": "workspace:*"
   }
 }

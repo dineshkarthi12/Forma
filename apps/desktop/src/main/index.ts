@@ -8,6 +8,10 @@ import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parsePayload, type Channel } from "./ipc-schema";
 import { KIND_BY_EXT, MediaRegistry, RecoveryStore, loadProject, saveProject } from "./project-store";
+import { embeddedFontBytes } from "@forma/image-engine";
+
+/** Burned-in captions use the editor's caption font (bundled Inter Bold, OFL). */
+const CAPTION_FONT = { family: "Inter", file: "Inter-Bold.ttf", data: embeddedFontBytes("inter-bold") };
 
 // Optional isolated profile (tests, portable installs). Must be set before any getPath call.
 if (process.env.FORMA_USER_DATA) app.setPath("userData", process.env.FORMA_USER_DATA);
@@ -169,7 +173,7 @@ function registerIpc() {
     void (async () => {
       try {
         // Rendering runs in child FFmpeg processes, never on the UI thread.
-        const compiled = compileFfmpegRender(tl, sources, { preset: preset as ExportPresetId, output, workDir });
+        const compiled = compileFfmpegRender(tl, sources, { preset: preset as ExportPresetId, output, workDir, captionFont: CAPTION_FONT });
         await runRender(compiled, { workDir, ffmpegPath: ffmpeg, signal: ac.signal, onProgress: (p) => win?.webContents.send("render:progress", { id, progress: p }) });
         const info = await probe(output, ffprobe);
         win?.webContents.send("render:done", { id, path: output, durationSec: info.durationSec, warnings: compiled.warnings });

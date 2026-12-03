@@ -23,7 +23,7 @@ export class RenderError extends Error {
 
 export async function runRender(compiled: CompiledRender, opts: RunOptions): Promise<void> {
   await mkdir(opts.workDir, { recursive: true });
-  for (const f of compiled.files) await writeFile(join(opts.workDir, f.name), f.content, "utf8");
+  for (const f of compiled.files) await writeFile(join(opts.workDir, f.name), f.content);
   await new Promise<void>((resolve, reject) => {
     const proc = spawn(opts.ffmpegPath ?? "ffmpeg", compiled.args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";

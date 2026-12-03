@@ -45,7 +45,9 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Preview playback | 🟡 | 🟡 | ⬜ | Canvas compositor over proxies; reversed clips preview as stills while playing |
 | Render H.264 720p/1080p/2160p, ProRes 422, WAV | ✅ cloud | ✅ local | ⬜ | render tests validate with ffprobe + pixel/audio sampling; web E2E cloud render |
 | Render cancellation | ✅ | ✅ | — | worker `skips jobs cancelled`; API cancel |
-| Multicam, nested sequences, captions track, speed ramps, stabilisation | ⬜ | ⬜ | ⬜ | |
+| Captions / subtitles track | ✅ | ✅ | ⬜ | Caption cues on the timeline (CC lane: click to seek, drag to move), cue editor (text, in/out from the playhead, delete), SRT and WebVTT import/export (round-trips to the frame; tags/BOM/CRLF handled), language tag, style (size, top/bottom, box), shown in the preview and **burned into renders** by FFmpeg/libass with the bundled Inter Bold (cloud and desktop). video-engine caption tests + real FFmpeg burn-in render test (text present only while each cue is on screen); web E2E (add/type → preview, import SRT, edit, export .srt exact, reload, cloud render checked frame by frame). Tamil and other complex scripts burn in correctly via libass shaping when a font covering them is installed on the render machine (fonts-noto-core in CI/setup); verified on Linux |
+| Automatic captions (speech → text) | ⬜ | ⬜ | ⬜ | Planned with self-hosted Whisper (whisper.cpp, free). **Blocked here:** the official model download host (us.aws.cdn.hf.co) is not allowed in this environment |
+| Multicam, nested sequences, speed ramps, stabilisation | ⬜ | ⬜ | ⬜ | |
 | Browser-side encode (WebCodecs) | ⬜ | — | — | |
 
 ## FORMA Color / Motion / AI

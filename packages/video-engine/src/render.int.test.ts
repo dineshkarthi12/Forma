@@ -216,6 +216,27 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
     expect(Math.abs(extent(out, 1.0, "row", 180, 0) - 320)).toBeLessThanOrEqual(6);
   }, 120_000);
 
+  it("burns captions in with the bundled Inter font, only while each cue is on screen", async () => {
+    const { embeddedFontBytes } = await import("@forma/image-engine");
+    const { parseSubtitles, setCaptions, createCaptionTrack } = await import("./index");
+    let tl = baseTimeline(); // 640×360, red then blue, 2 s
+    tl = setCaptions(tl, { ...createCaptionTrack(), style: { size: 0.1, position: "bottom", color: "#FFFFFF", box: false }, cues: parseSubtitles("1\n00:00:00,400 --> 00:00:01,200\nHELLO\n", 25) });
+    const out = join(dir, "captions.mp4");
+    const compiled = compileFfmpegRender(tl, (id) => sources[id], { preset: "h264-1080p", output: out, workDir: dir, captionFont: { family: "Inter", file: "Inter-Bold.ttf", data: embeddedFontBytes("inter-bold") } });
+    expect(compiled.warnings).toEqual([]);
+    expect(compiled.args.join(" ")).toContain("subtitles=filename=");
+    await runRender(compiled, { workDir: dir });
+    // White text near the bottom centre (row ~ 360 − 6% margin − half the 36 px text) while the cue is on, none after.
+    const whiteIn = (t: number) => {
+      const buf = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-ss", String(t), "-i", out, "-frames:v", "1", "-vf", "format=rgb24,crop=120:40:260:300", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"]);
+      let n = 0;
+      for (let i = 0; i < buf.length; i += 3) if (buf[i]! > 200 && buf[i + 1]! > 200 && buf[i + 2]! > 200) n++;
+      return n;
+    };
+    expect(whiteIn(0.8)).toBeGreaterThan(150);
+    expect(whiteIn(1.6)).toBe(0);
+  }, 180_000);
+
   it("renders ProRes 422 HQ-profile container", async () => {
     const out = join(dir, "master.mov");
     await runRender(compileFfmpegRender(baseTimeline(), (id) => sources[id], { preset: "prores-422-1080p", output: out, workDir: dir }), { workDir: dir });

@@ -14,7 +14,8 @@ FONTS = [
     ("playfair", "Playfair Display", 700, "playfair-display-latin-700-normal.woff"),
     ("mono", "JetBrains Mono", 500, "jetbrains-mono-latin-500-normal.woff"),
 ]
-KEEP = {"cmap", "head", "hhea", "hmtx", "maxp", "loca", "glyf"}
+# name/OS-2/post let system font loaders (e.g. libass for burned-in captions) identify the family.
+KEEP = {"cmap", "head", "hhea", "hmtx", "maxp", "loca", "glyf", "name", "OS/2", "post"}
 # Kerning pairs are extracted for ASCII only (keeps the module small); all Latin-1 glyphs still render.
 CHARS = list(range(0x20, 0x7F))
 

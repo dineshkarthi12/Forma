@@ -4,11 +4,12 @@ import { formatTimecode } from "@forma/shared";
 import { Badge, Button, IconButton, Input, PanelSection, Select, Slider, Switch, cn, useToast } from "@forma/ui";
 import {
   EditError, addClip, addMarker, addTrack, clipEnd, createClip, findClip, moveClip, removeClip, rippleTrimEnd, setKeyframe, setSpeed,
-  snapFrame, splitAll, timelineDuration, trimEnd, trimStart, updateClip, updateTrack, type Clip, type Timeline,
+  snapFrame, splitAll, timelineDuration, trimEnd, trimStart, updateClip, updateCue, updateTrack, type Clip, type Timeline,
 } from "@forma/video-engine";
-import { ChartSpline, Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
+import { Captions, ChartSpline, Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { ColorWheel } from "../color/ColorWheel";
+import { CaptionsPanel } from "./CaptionsPanel";
 import { GraphEditor } from "./GraphEditor";
 import { PreviewPlayer, type PlayableAsset } from "./PreviewPlayer";
 
@@ -35,6 +36,8 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
   const [selected, setSelected] = useState<string | null>(null);
   const [snap, setSnap] = useState(true);
   const [graphOpen, setGraphOpen] = useState(false);
+  const [captionsOpen, setCaptionsOpen] = useState(false);
+  const [selectedCue, setSelectedCue] = useState<string | null>(null);
   const duration = Math.max(timelineDuration(view), view.fps * 10);
   const fps = view.fps;
 
@@ -128,7 +131,8 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
         <IconButton label="Split at playhead (⌘K)" onClick={() => apply("Split", (t) => splitAll(t, frame))}><Scissors size={16} /></IconButton>
         <IconButton label="Delete clip" disabled={!selected} onClick={() => { if (selected) { apply("Delete clip", (t) => removeClip(t, selected)); setSelected(null); } }}><Trash2 size={16} /></IconButton>
         <IconButton label="Snapping (S)" active={snap} onClick={() => setSnap((s) => !s)}><Magnet size={16} /></IconButton>
-        <IconButton label="Graph editor" active={graphOpen} onClick={() => setGraphOpen((g) => !g)}><ChartSpline size={16} /></IconButton>
+        <IconButton label="Graph editor" active={graphOpen} onClick={() => { setGraphOpen((g) => !g); setCaptionsOpen(false); }}><ChartSpline size={16} /></IconButton>
+        <IconButton label="Captions" active={captionsOpen} onClick={() => { setCaptionsOpen((c) => !c); setGraphOpen(false); }}><Captions size={16} /></IconButton>
         <IconButton label="Add title" onClick={() => {
           const v = view.tracks.filter((t) => t.kind === "video").at(-1)!;
           apply("Add title", (t) => addClip(t, v.id, createClip({ kind: "title", name: "Title", start: frame, duration: fps * 3, title: { text: "Title", fontFamily: "Inter", fontSize: 96, color: "#FFFFFF", x: 0.5, y: 0.5 } })));
@@ -169,6 +173,11 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
             <IconButton label="Go to start" onClick={() => setFrame(0)}><SkipBack size={16} /></IconButton>
             <IconButton label={playing ? "Pause (Space)" : "Play (Space)"} size="md" onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={18} /> : <Play size={18} />}</IconButton>
           </div>
+          {captionsOpen && (
+            <CaptionsPanel timeline={view} frame={frame} selectedCue={selectedCue} onSelectCue={setSelectedCue}
+              onSeek={(f) => { setPlaying(false); setFrame(Math.max(0, f)); }} apply={apply}
+              onError={(message) => toast({ title: "Can't import captions", description: message, tone: "danger" })} onClose={() => setCaptionsOpen(false)} />
+          )}
           {graphOpen && (sel && sel.clip.kind !== "audio" ? (
             <GraphEditor clip={sel.clip} fps={fps} frame={frame} onClose={() => setGraphOpen(false)}
               onSeek={(f) => { setPlaying(false); setFrame(f); }}
@@ -185,6 +194,7 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
       </div>
 
       <TimelineView timeline={view} frame={frame} zoom={zoom} duration={duration} selected={selected} snap={snap}
+        selectedCue={selectedCue} onSelectCue={(id) => { setSelectedCue(id); if (id) { setCaptionsOpen(true); setGraphOpen(false); } }}
         onSeek={(f) => { setPlaying(false); setFrame(Math.max(0, f)); }}
         onSelect={setSelected}
         onLive={setLive}
@@ -293,8 +303,9 @@ function Inspector({ clip, frame, fps, apply, setLive, timeline }: {
   );
 }
 
-function TimelineView({ timeline, frame, zoom, duration, selected, snap, onSeek, onSelect, onLive, onCommit, onDropAsset, onZoom }: {
+function TimelineView({ timeline, frame, zoom, duration, selected, snap, selectedCue, onSelectCue, onSeek, onSelect, onLive, onCommit, onDropAsset, onZoom }: {
   timeline: Timeline; frame: number; zoom: number; duration: number; selected: string | null; snap: boolean;
+  selectedCue: string | null; onSelectCue: (id: string | null) => void;
   onSeek: (f: number) => void; onSelect: (id: string | null) => void; onLive: (t: Timeline | null) => void;
   onCommit: (label: string, fn: (t: Timeline) => Timeline) => void;
   onDropAsset: (assetId: string, frame: number, trackId: string) => void;
@@ -302,6 +313,7 @@ function TimelineView({ timeline, frame, zoom, duration, selected, snap, onSeek,
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const drag = useRef<{ clipId: string; mode: "move" | "head" | "tail"; startX: number; origin: Timeline; clip: Clip; ripple: boolean } | null>(null);
+  const cueDrag = useRef<{ id: string; startX: number; origin: Timeline; start: number; end: number; moved: boolean } | null>(null);
   const fps = timeline.fps;
   const width = duration * zoom + 400;
   const xToFrame = (clientX: number) => {
@@ -396,6 +408,48 @@ function TimelineView({ timeline, frame, zoom, duration, selected, snap, onSeek,
               </div>
             </div>
           ))}
+          {/* captions lane */}
+          {!!timeline.captions?.cues.length && (
+            <div className="flex border-b border-border" style={{ height: 30 }}>
+              <div className="sticky left-0 z-panel flex shrink-0 items-center border-r border-border bg-surface px-2" style={{ width: HEADER_W }}>
+                <span className="font-mono text-caption font-semibold text-text-secondary">CC</span>
+              </div>
+              <div className="relative flex-1" aria-label="Caption lane">
+                {timeline.captions.cues.map((cue, i) => (
+                  <div key={cue.id} role="button" tabIndex={0} aria-label={`Caption ${i + 1}: ${cue.text || "empty"}`} aria-pressed={selectedCue === cue.id}
+                    className={cn("absolute top-1 bottom-1 cursor-grab overflow-hidden rounded-sm border border-[#B7791F] bg-[#FDF3E1] px-1 text-[10px] leading-[20px] text-[#7A4A0B] select-none", selectedCue === cue.id && "ring-2 ring-accent ring-offset-1")}
+                    style={{ left: cue.start * zoom, width: Math.max(4, (cue.end - cue.start) * zoom) }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      onSelectCue(cue.id);
+                      onSeek(cue.start);
+                      cueDrag.current = { id: cue.id, startX: e.clientX, origin: timeline, start: cue.start, end: cue.end, moved: false };
+                    }}
+                    onPointerMove={(e) => {
+                      const d = cueDrag.current;
+                      if (!d || d.id !== cue.id) return;
+                      const delta = Math.round((e.clientX - d.startX) / zoom);
+                      if (!delta && !d.moved) return;
+                      d.moved = true;
+                      const start = Math.max(0, d.start + delta);
+                      onLive(updateCue(d.origin, d.id, { start, end: start + (d.end - d.start) }));
+                    }}
+                    onPointerUp={(e) => {
+                      const d = cueDrag.current;
+                      cueDrag.current = null;
+                      onLive(null);
+                      if (!d?.moved) return;
+                      const start = Math.max(0, d.start + Math.round((e.clientX - d.startX) / zoom));
+                      onCommit("Move caption", (t) => updateCue(t, d.id, { start, end: start + (d.end - d.start) }));
+                    }}
+                    onKeyDown={(e) => { if (e.key === "Enter") { onSelectCue(cue.id); onSeek(cue.start); } }}>
+                    {cue.text.split("\n")[0]}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {/* playhead */}
           <div className="pointer-events-none absolute bottom-0 top-0 z-sticky w-px bg-danger" style={{ left: HEADER_W + frame * zoom }}>
             <div className="-ml-[5px] h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-danger" />

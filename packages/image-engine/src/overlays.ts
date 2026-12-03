@@ -21,6 +21,11 @@ function base64(s: string): Uint8Array {
   return out;
 }
 
+/** Raw TrueType bytes of an embedded font (e.g. for FFmpeg/libass caption burn-in). */
+export function embeddedFontBytes(key: OverlayFont): Uint8Array {
+  return base64((EMBEDDED_FONTS[key] ?? EMBEDDED_FONTS.inter!).ttf);
+}
+
 const fonts = new Map<OverlayFont, ParsedFont>();
 /** Parsed embedded font (lazy; parsed once per process). */
 export function overlayFont(key: OverlayFont): ParsedFont {

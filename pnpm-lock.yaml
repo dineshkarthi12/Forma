@@ -576,6 +576,10 @@ importers:
       '@forma/color-engine':
         specifier: workspace:*
         version: link:../color-engine
+    devDependencies:
+      '@forma/image-engine':
+        specifier: workspace:*
+        version: link:../image-engine
 
 packages:
 

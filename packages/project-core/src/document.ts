@@ -1,5 +1,5 @@
 import { normalizePhotoEdit, type PhotoEdit } from "@forma/image-engine";
-import { createTimeline, validateTimeline, type Timeline } from "@forma/video-engine";
+import { createTimeline, normalizeCaptions, validateTimeline, type Timeline } from "@forma/video-engine";
 
 /**
  * The project document saved as a ProjectVersion. Small (edit parameters and
@@ -57,6 +57,7 @@ export function parseDocument(raw: unknown): ProjectDocument {
     timeline = r.timeline as Timeline;
     const problems = Array.isArray(timeline.tracks) ? validateTimeline(timeline) : ["timeline.tracks missing"];
     if (problems.length) throw new DocumentError("Timeline is invalid", problems);
+    if ("captions" in timeline) timeline = { ...timeline, captions: normalizeCaptions(timeline.captions) };
   }
   const active = typeof r.activePhotoId === "string" && photos[r.activePhotoId] ? r.activePhotoId : null;
   const doc: ProjectDocument = { schema: 1, photos, activePhotoId: active, timeline };

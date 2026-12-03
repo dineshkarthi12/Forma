@@ -75,3 +75,13 @@ describe("sync queue", () => {
     expect(q2.pending.map((o) => o.id)).toEqual(["k"]);
   });
 });
+
+describe("captions in documents", () => {
+  it("validates caption tracks when a document is parsed", async () => {
+    const { parseDocument, emptyDocument } = await import("./index");
+    const doc = emptyDocument("VIDEO");
+    const raw = JSON.parse(JSON.stringify({ ...doc, timeline: { ...doc.timeline, captions: { cues: [{ id: "c", start: 5, end: 2, text: "Hi" }], style: { size: 99 } } } }));
+    const parsed = parseDocument(raw);
+    expect(parsed.timeline!.captions).toMatchObject({ cues: [{ id: "c", start: 5, end: 6, text: "Hi" }], style: { size: 0.2 }, burnIn: true });
+  });
+});

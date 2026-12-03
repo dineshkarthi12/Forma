@@ -106,6 +106,34 @@ export interface Timeline {
   /** Video tracks ordered bottom (index 0) → top. Audio tracks follow. */
   tracks: Track[];
   markers: Marker[];
+  /** Subtitles / closed captions (optional: older timelines have none). */
+  captions?: CaptionTrack | null;
+}
+
+export interface CaptionCue {
+  id: string;
+  /** Timeline frames, end exclusive. */
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface CaptionStyle {
+  /** Text height as a fraction of the frame height. */
+  size: number;
+  position: "bottom" | "top";
+  color: string; // #RRGGBB
+  /** Dark box behind the text for legibility. */
+  box: boolean;
+}
+
+export interface CaptionTrack {
+  cues: CaptionCue[]; // sorted by start
+  style: CaptionStyle;
+  /** Burn the captions into rendered video. */
+  burnIn: boolean;
+  /** BCP-47 language tag for sidecar files (e.g. "en", "ta"). */
+  language: string;
 }
 
 export class EditError extends Error {
