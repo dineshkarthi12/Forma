@@ -7,7 +7,12 @@
     "jsx": "react-jsx",
     "types": [
       "node"
-    ]
+    ],
+    "paths": {
+      "@forma/image-engine": [
+        "./src/index.ts"
+      ]
+    }
   },
   "include": [
     "src"
