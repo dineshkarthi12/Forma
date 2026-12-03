@@ -9,3 +9,6 @@ export * from "./presets";
 export * from "./linear";
 export * from "./layers";
 export * from "./retouch";
+export * from "./overlays";
+export * from "./raster";
+export { parseTrueType, type ParsedFont } from "./ttf";

@@ -1,8 +1,8 @@
 import { channelStats, matchShot, NEUTRAL_GRADE, parseCube } from "@forma/color-engine";
-import { applyRetouch, autoTone, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
+import { applyRetouch, autoTone, outputSize, renderOverlays, BUILT_IN_PRESETS, downscale, defaultPhotoEdit, HSL_BANDS, maxCropForStraighten, orientedSize, patchPhotoEdit, type HslBand, type PhotoEdit, type PhotoEditPatch, type RgbaImage } from "@forma/image-engine";
 import { History, matchShortcut } from "@forma/editor-core";
 import { Badge, Button, Dialog, Field, IconButton, PanelSection, Select, Slider, Spinner, Tabs, cn, useToast } from "@forma/ui";
-import { Bandage, Columns2, Crop, Download, Layers, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Columns2, PenTool, Crop, Download, Layers, FlipHorizontal2, FlipVertical2, Maximize, Redo2, RotateCcw, RotateCw, Sparkles, Undo2, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ColorPanel } from "../color/ColorPanel";
 import { Scopes } from "../color/Scopes";
@@ -13,6 +13,7 @@ import { Histogram } from "./Histogram";
 import { LayersPanel } from "./LayersPanel";
 import { MaskOverlay, type BrushSettings } from "./MaskOverlay";
 import { RetouchOverlay, RetouchPanel, type RetouchSettings } from "./RetouchTool";
+import { OverlayCanvas, OverlayPanel } from "./OverlayTool";
 import { GpuPhotoRenderer } from "./gpu-renderer";
 import { RenderClient, type Rendered, type WorkerFactory } from "./render-client";
 
@@ -42,7 +43,7 @@ export interface PhotoEditorProps {
   references?: Array<{ id: string; name: string; load: () => Promise<RgbaImage> }>;
 }
 
-type Tool = "adjust" | "crop" | "layers" | "heal";
+type Tool = "adjust" | "crop" | "layers" | "heal" | "overlays";
 const ASPECTS: Array<{ id: string; label: string; ratio: number | null }> = [
   { id: "free", label: "Free", ratio: null },
   { id: "original", label: "Original", ratio: -1 },
@@ -77,6 +78,8 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const [brush, setBrush] = useState<BrushSettings>({ mode: "off", size: 0.06, feather: 0.6, flow: 1 });
   const [showMask, setShowMask] = useState(false);
   const [spotId, setSpotId] = useState<string | null>(null);
+  const [overlayId, setOverlayId] = useState<string | null>(null);
+  const overlayCache = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
   const [retouch, setRetouch] = useState<RetouchSettings>({ mode: "heal", radius: 0.03, feather: 0.5, opacity: 1 });
   const [aspect, setAspect] = useState("free");
   const [curveCh, setCurveCh] = useState<"master" | "r" | "g" | "b">("master");
@@ -124,7 +127,19 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
     const t0 = performance.now();
     const out = gpu.render(current, { lut: lutObj, ignoreCrop: tool === "crop" });
     if (c.width !== out.width || c.height !== out.height) { c.width = out.width; c.height = out.height; }
-    c.getContext("2d")!.drawImage(out, 0, 0);
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(out, 0, 0);
+    // Text & shapes come from the engine's own rasteriser, drawn over the GPU frame (cached per layout).
+    if (tool !== "crop" && current.overlays.length) {
+      const key = `${out.width}x${out.height}|${JSON.stringify(current.overlays)}`;
+      if (overlayCache.current?.key !== key) {
+        const oc = document.createElement("canvas");
+        oc.width = out.width; oc.height = out.height;
+        oc.getContext("2d")!.putImageData(new ImageData(renderOverlays(current.overlays, out.width, out.height) as Uint8ClampedArray<ArrayBuffer>, out.width, out.height), 0, 0);
+        overlayCache.current = { key, canvas: oc };
+      }
+      ctx.drawImage(overlayCache.current.canvas, 0, 0);
+    }
     setGpuMs(performance.now() - t0);
   }, [gpu, ready, compare, current, tool, lutObj]);
   const gpuLive = !!gpu && draft !== null && !compare;
@@ -132,7 +147,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   // CPU render (latest wins): authoritative result incl. detail; skipped mid-drag when the GPU is drawing.
   useEffect(() => {
     if (!ready || gpuLive) return;
-    const renderEdit: PhotoEdit = tool === "crop" ? { ...current, geometry: { ...current.geometry, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: current.geometry.straighten } } : current;
+    const renderEdit: PhotoEdit = tool === "crop" ? { ...current, overlays: [], geometry: { ...current.geometry, crop: { x: 0, y: 0, w: 1, h: 1 }, straighten: current.geometry.straighten } } : current;
     let alive = true;
     const key = viewKey;
     // With layers there is no GPU preview, so live drags render at half resolution for responsiveness.
@@ -223,6 +238,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
         <IconButton label="Adjust" active={tool === "adjust"} onClick={() => setTool("adjust")}><Sparkles size={16} /></IconButton>
         <IconButton label="Crop & rotate (C)" active={tool === "crop"} onClick={() => setTool(tool === "crop" ? "adjust" : "crop")}><Crop size={16} /></IconButton>
         <IconButton label="Heal & clone" active={tool === "heal"} onClick={() => setTool(tool === "heal" ? "adjust" : "heal")}><Bandage size={16} /></IconButton>
+        <IconButton label="Text & shapes" active={tool === "overlays"} onClick={() => setTool(tool === "overlays" ? "adjust" : "overlays")}><PenTool size={16} /></IconButton>
         <IconButton label="Layers & masks" active={tool === "layers"} onClick={() => setTool(tool === "layers" ? "adjust" : "layers")}><Layers size={16} /></IconButton>
         <IconButton label="Before / after (\)" active={compare} onClick={() => setCompare((c) => !c)}><Columns2 size={16} /></IconButton>
         <div className="mx-1 h-5 w-px bg-border" />
@@ -247,7 +263,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
             <div key={g} className="px-2 pt-2">
               <p className="px-1 pb-1 text-caption text-text-muted">{g}</p>
               {BUILT_IN_PRESETS.filter((p) => p.group === g).map((p) => (
-                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, layers: current.layers, retouch: current.retouch, ...p.patch })}
+                <button key={p.id} type="button" onClick={() => commit(`Preset: ${p.name}`, { ...(defaultPhotoEdit() as PhotoEditPatch), geometry: current.geometry, layers: current.layers, retouch: current.retouch, overlays: current.overlays, ...p.patch })}
                   className="block w-full rounded-sm px-2 py-1.5 text-left text-body-sm text-text hover:bg-surface2 focus-visible:outline-none focus-visible:shadow-focus">
                   {p.name}
                 </button>
@@ -270,6 +286,13 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 })()} frameAspect={oriented.width / oriented.height}
                   onChange={(crop) => live({ geometry: { crop } })} onCommit={(crop) => commit("Crop", { geometry: { crop } }, "crop")} />
               )}
+              {tool === "overlays" && rendered && !compare && (() => {
+                const o = outputSize(source.width, source.height, current.geometry);
+                return (
+                  <OverlayCanvas items={current.overlays} selectedId={overlayId} onSelect={setOverlayId} outW={o.width} outH={o.height}
+                    onLive={(overlays) => live({ overlays })} onCommit={(label, overlays) => commit(label, { overlays })} />
+                );
+              })()}
               {tool === "heal" && rendered && !compare && (
                 <RetouchOverlay spots={current.retouch} selectedId={spotId} onSelect={setSpotId} geometry={current.geometry} srcW={source.width} srcH={source.height}
                   sampleImage={proxy} settings={retouch} onLive={(spots) => live({ retouch: spots })} onCommit={(label, spots) => commit(label, { retouch: spots })} />
@@ -317,6 +340,9 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 <Button size="sm" variant="primary" className="w-full" onClick={() => setTool("adjust")}>Done</Button>
               </div>
             </PanelSection>
+          ) : tool === "overlays" ? (
+            <OverlayPanel items={current.overlays} selectedId={overlayId} onSelect={setOverlayId}
+              onLive={(overlays) => live({ overlays })} onCommit={(label, overlays, key) => commit(label, { overlays }, key)} />
           ) : tool === "heal" ? (
             <RetouchPanel spots={current.retouch} selectedId={spotId} onSelect={setSpotId} settings={retouch} onSettings={setRetouch}
               onCommit={(label, spots, key) => commit(label, { retouch: spots }, key)} />

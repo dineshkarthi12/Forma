@@ -51,6 +51,16 @@ stored in source coordinates; output→source mapping mirrors `renderGeometry`
 (affine, solved once per render), so previews from proxies, full-resolution
 exports and 16-bit exports agree.
 
+**Text & shapes (overlays):** the last stage, composited onto the output in
+output-frame coordinates (`image-engine/src/overlays.ts`). Fonts are bundled
+(OFL; `scripts/fonts/build_fonts.py` converts @fontsource WOFF to minimal
+TrueType + ASCII kerning pairs from GPOS) and read by a small TrueType parser
+(`ttf.ts`: cmap 4/12, hmtx, simple + composite glyf). Glyph and shape outlines
+are flattened and filled by an exact-area anti-aliasing rasterizer
+(`raster.ts`, signed-area accumulation) — no platform text APIs, so every
+platform renders identical pixels. The editor draws `renderOverlays()` (a
+transparent RGBA layer from the same rasterizer) over GPU preview frames.
+
 **Bit depth:** editing previews are 8-bit. `renderPhoto16` runs the same
 pipeline on 16-bit data (transfer and tone tables sized for 16-bit precision)
 for PNG/TIFF 16-bit exports, which the media worker encodes with exact

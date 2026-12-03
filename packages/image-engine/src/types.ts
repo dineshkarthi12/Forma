@@ -78,7 +78,62 @@ export interface PhotoEdit {
   layers: PhotoLayer[];
   /** Spot healing / cloning, applied to source pixels before everything else. */
   retouch: RetouchSpot[];
+  /** Text and shapes drawn on top of the finished photo (output-frame coordinates). */
+  overlays: OverlayItem[];
 }
+
+export const OVERLAY_FONTS = ["inter", "inter-bold", "playfair", "mono"] as const;
+export type OverlayFont = (typeof OVERLAY_FONTS)[number];
+
+interface OverlayBase {
+  id: string;
+  visible: boolean;
+  opacity: number; // 0–1
+  /** Degrees, clockwise, about the item's anchor/centre. */
+  rotation: number;
+}
+
+/**
+ * Positions are fractions of the output (cropped) frame; sizes are in units of
+ * the output's short edge, so previews and full-resolution exports match.
+ */
+export interface TextOverlay extends OverlayBase {
+  type: "text";
+  text: string;
+  font: OverlayFont;
+  /** Em size, short-edge units. */
+  size: number;
+  color: string;
+  align: "left" | "center" | "right";
+  /** Anchor: left/centre/right edge (by align) and vertical centre of the text box. */
+  x: number;
+  y: number;
+  /** Extra spacing between letters, in em. */
+  letterSpacing: number;
+  /** Line advance as a multiple of the size. */
+  lineHeight: number;
+  shadow: { enabled: boolean; color: string; opacity: number; blur: number; dx: number; dy: number };
+}
+
+export interface ShapeOverlay extends OverlayBase {
+  type: "rect" | "ellipse" | "line" | "arrow";
+  /** Centre (rect/ellipse) or start point (line/arrow). */
+  x: number;
+  y: number;
+  /** Size (rect/ellipse), short-edge units. */
+  w: number;
+  h: number;
+  /** End point (line/arrow). */
+  x2: number;
+  y2: number;
+  fill: string | null;
+  stroke: string | null;
+  strokeWidth: number;
+  /** Corner radius (rect), short-edge units. */
+  radius: number;
+}
+
+export type OverlayItem = TextOverlay | ShapeOverlay;
 
 /** A circular heal or clone spot. Positions in source coordinates (0–1), radius in short-edge units. */
 export interface RetouchSpot {

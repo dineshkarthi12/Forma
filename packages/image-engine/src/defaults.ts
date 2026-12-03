@@ -1,6 +1,7 @@
 import { normalizeGrade } from "@forma/color-engine";
 import { normalizeLayers } from "./layers";
 import { normalizeRetouch } from "./retouch";
+import { normalizeOverlays } from "./overlays";
 import { HSL_BANDS, type HslAdjust, type HslBand, type PhotoEdit, type PhotoEditPatch } from "./types";
 
 const identity = () => [{ x: 0, y: 0 }, { x: 1, y: 1 }];
@@ -21,6 +22,7 @@ export function defaultPhotoEdit(): PhotoEdit {
     lutAssetId: null,
     layers: [],
     retouch: [],
+    overlays: [],
   };
 }
 
@@ -88,6 +90,7 @@ export function normalizePhotoEdit(patch: PhotoEditPatch | Record<string, unknow
     lutAssetId: typeof p.lutAssetId === "string" ? p.lutAssetId : null,
     layers: normalizeLayers((p as { layers?: unknown }).layers),
     retouch: normalizeRetouch((p as { retouch?: unknown }).retouch),
+    overlays: normalizeOverlays((p as { overlays?: unknown }).overlays),
   };
 }
 
