@@ -3,14 +3,17 @@ import { History, matchShortcut } from "@forma/editor-core";
 import { formatTimecode } from "@forma/shared";
 import { Badge, Button, IconButton, Input, PanelSection, Select, Slider, Switch, cn, useToast } from "@forma/ui";
 import {
-  EditError, addClip, addMarker, addTrack, clipEnd, createClip, findClip, moveClip, removeClip, rippleTrimEnd, setKeyframe, setSpeed,
+  EditError, addClip, addMarker, addTrack, clipEnd, createClip, findClip, moveClip, removeClip, rippleTrimEnd, setKeyframe, setSpeed, setSpeedRamp,
   snapFrame, splitAll, timelineDuration, trimEnd, trimStart, updateClip, updateCue, updateTrack, type Clip, type Timeline,
 } from "@forma/video-engine";
 import { Captions, ChartSpline, Diamond, Eye, EyeOff, Film, Lock, Magnet, Music, Pause, Play, Plus, Redo2, Scissors, SkipBack, Trash2, Type, Undo2, Unlock, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { ColorWheel } from "../color/ColorWheel";
 import { CaptionsPanel } from "./CaptionsPanel";
-import { GraphEditor } from "./GraphEditor";
+import { GraphEditor, type MotionPatch } from "./GraphEditor";
+
+/** Applies a graph-editor change: transform curves, or a speed ramp (validated). */
+const applyMotion = (t: Timeline, id: string, p: MotionPatch) => ("transform" in p ? updateClip(t, id, { transform: p.transform }) : setSpeedRamp(t, id, p.speedRamp));
 import { PreviewPlayer, type PlayableAsset } from "./PreviewPlayer";
 
 export interface VideoEditorProps {
@@ -181,8 +184,8 @@ export function VideoEditor({ initialTimeline, assets, onTimelineChange, toolbar
           {graphOpen && (sel && sel.clip.kind !== "audio" ? (
             <GraphEditor clip={sel.clip} fps={fps} frame={frame} onClose={() => setGraphOpen(false)}
               onSeek={(f) => { setPlaying(false); setFrame(f); }}
-              onLive={(transform) => { if (!transform) return setLive(null); try { setLive(updateClip(history.state, sel.clip.id, { transform })); } catch { /* locked */ } }}
-              onCommit={(label, transform) => apply(label, (t) => updateClip(t, sel.clip.id, { transform }))} />
+              onLive={(patch) => { if (!patch) return setLive(null); try { setLive(applyMotion(history.state, sel.clip.id, patch)); } catch { /* invalid mid-drag (e.g. not enough source): keep last frame */ } }}
+              onCommit={(label, patch) => apply(label, (t) => applyMotion(t, sel.clip.id, patch))} />
           ) : (
             <section aria-label="Graph editor" className="border-t border-border bg-surface p-3 text-body-sm text-text-secondary">Select a video, image or title clip to edit its motion curves.</section>
           ))}
@@ -251,7 +254,13 @@ function Inspector({ clip, frame, fps, apply, setLive, timeline }: {
       )}
       {(clip.kind === "video" || clip.kind === "audio") && (
         <PanelSection title="Speed">
-          <Select aria-label="Speed" value={String(clip.speed)} onChange={(e) => apply("Speed", (t) => setSpeed(t, clip.id, Number(e.target.value), { ripple: true }))}>
+          {clip.speedRamp ? (
+            <div className="mb-2 rounded-md bg-accent-soft p-2 text-caption text-text">
+              Speed ramp active — edit it in the graph editor (Speed). Audio is muted while ramped.
+              <Button size="xs" variant="ghost" className="mt-1" onClick={() => apply("Remove speed ramp", (t) => setSpeedRamp(t, clip.id, null))}>Remove ramp</Button>
+            </div>
+          ) : null}
+          <Select aria-label="Speed" disabled={!!clip.speedRamp} value={String(clip.speed)} onChange={(e) => apply("Speed", (t) => setSpeed(t, clip.id, Number(e.target.value), { ripple: true }))}>
             {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4].map((s) => <option key={s} value={s}>{s * 100}%</option>)}
           </Select>
           <div className="mt-2 flex items-center justify-between text-panel text-text-secondary">Reverse

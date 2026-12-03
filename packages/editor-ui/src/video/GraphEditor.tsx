@@ -6,8 +6,9 @@ import {
 import { Diamond, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-type PropKey = keyof Transform;
+type PropKey = keyof Transform | "speed";
 const PROPS: Array<{ id: PropKey; label: string; step: number; digits: number }> = [
+  { id: "speed", label: "Speed", step: 0.05, digits: 2 },
   { id: "opacity", label: "Opacity", step: 0.01, digits: 2 },
   { id: "scale", label: "Scale", step: 0.01, digits: 2 },
   { id: "x", label: "Position X", step: 1, digits: 0 },
@@ -21,14 +22,16 @@ const EASINGS: Array<{ id: Easing["type"]; label: string }> = [
 const H = 200;
 const M = { l: 48, r: 14, t: 12, b: 22 };
 
+export type MotionPatch = { transform: Transform } | { speedRamp: AnimatableProperty | null };
+
 export interface GraphEditorProps {
   clip: Clip;
   fps: number;
   /** Timeline playhead frame. */
   frame: number;
-  /** Live transform while dragging (null clears). */
-  onLive: (transform: Transform | null) => void;
-  onCommit: (label: string, transform: Transform) => void;
+  /** Live change while dragging (null clears): a transform, or a speed ramp (null ramp = none). */
+  onLive: (patch: MotionPatch | null) => void;
+  onCommit: (label: string, patch: MotionPatch) => void;
   onSeek: (timelineFrame: number) => void;
   onClose?: () => void;
 }
@@ -43,15 +46,21 @@ type Drag =
  * the same `evaluateProperty` the preview and the FFmpeg render use.
  */
 export function GraphEditor({ clip, fps, frame, onLive, onCommit, onSeek, onClose }: GraphEditorProps) {
-  const [key, setKey] = useState<PropKey>(() => PROPS.find((p) => clip.transform[p.id].keyframes.length)?.id ?? "opacity");
+  // Speed (time remapping) is offered for forward-playing video clips.
+  const canRamp = clip.kind === "video" && !clip.reverse;
+  const props = PROPS.filter((p) => p.id !== "speed" || canRamp);
+  const propOf = (k: PropKey): AnimatableProperty => (k === "speed" ? clip.speedRamp ?? { value: clip.speed, keyframes: [] } : clip.transform[k]);
+  const [key, setKey] = useState<PropKey>(() => props.find((p) => p.id !== "speed" && clip.transform[p.id as keyof Transform].keyframes.length)?.id ?? (clip.speedRamp ? "speed" : "opacity"));
   const [sel, setSel] = useState<number | null>(null);
   const [width, setWidth] = useState(640);
   const [draft, setDraft] = useState<AnimatableProperty | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
-  const meta = PROPS.find((p) => p.id === key)!;
-  const prop = draft ?? clip.transform[key];
+  const meta = props.find((p) => p.id === key) ?? props.find((p) => p.id === "opacity")!;
+  const prop = draft ?? propOf(meta.id);
+  const toPatch = (next: AnimatableProperty): MotionPatch =>
+    meta.id === "speed" ? { speedRamp: next.keyframes.length ? next : null } : { transform: { ...clip.transform, [meta.id]: next } };
   const keys = useMemo(() => [...prop.keyframes].sort((a, b) => a.frame - b.frame), [prop]);
   const dur = Math.max(2, clip.duration);
   const local = Math.max(0, Math.min(dur - 1, frame - clip.start));
@@ -89,11 +98,11 @@ export function GraphEditor({ clip, fps, frame, onLive, onCommit, onSeek, onClos
   const commit = (label: string, next: AnimatableProperty) => {
     setDraft(null);
     onLive(null);
-    onCommit(label, { ...clip.transform, [key]: next });
+    onCommit(label, toPatch(next));
   };
   const live = (next: AnimatableProperty) => {
     setDraft(next);
-    onLive({ ...clip.transform, [key]: next });
+    onLive(toPatch(next));
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -162,7 +171,7 @@ export function GraphEditor({ clip, fps, frame, onLive, onCommit, onSeek, onClos
     <section className="flex flex-col border-t border-border bg-surface" aria-label="Graph editor">
       <div className="flex flex-wrap items-center gap-2 px-2 py-1.5">
         <Tabs label="Animated property" size="sm" value={key} onChange={setKey}
-          items={PROPS.map((p) => ({ id: p.id, label: clip.transform[p.id].keyframes.length ? `${p.label} •` : p.label }))} />
+          items={props.map((p) => ({ id: p.id, label: propOf(p.id).keyframes.length ? `${p.label} •` : p.label }))} />
         <div className="flex-1" />
         {selKey && (
           <span className="font-mono text-caption tabular-nums text-text-secondary" aria-live="polite">

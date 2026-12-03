@@ -76,6 +76,12 @@ export interface Clip {
   linkId?: string;
   /** Colour grade for video/image clips (FORMA Color); rendered via a baked 3D LUT. */
   grade?: ColorGrade | null;
+  /**
+   * Speed ramp (time remapping): speed over clip-local timeline frames, eased
+   * between keyframes. When set it replaces `speed`; the clip keeps its length
+   * and plays as much source as the ramp consumes. Not combinable with reverse.
+   */
+  speedRamp?: AnimatableProperty | null;
   /** Video stabilisation (two-pass vidstab on export). `smoothing` = frames each side, 1–60. */
   stabilize?: { smoothing: number } | null;
 }

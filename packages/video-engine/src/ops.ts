@@ -1,5 +1,5 @@
-import { staticProp } from "./keyframes";
-import { EditError, type Clip, type ClipKind, type Marker, type Timeline, type Track, type TrackKind } from "./types";
+import { evaluateProperty, staticProp } from "./keyframes";
+import { EditError, type AnimatableProperty, type Clip, type ClipKind, type Marker, type Timeline, type Track, type TrackKind } from "./types";
 
 /**
  * Pure timeline edit operations. Every function returns a new Timeline and
@@ -18,13 +18,48 @@ export function createId(prefix = "c"): string {
 
 export const clipEnd = (c: Clip) => c.start + c.duration;
 
+export const MIN_RAMP_SPEED = 0.1;
+export const MAX_RAMP_SPEED = 16;
+const clampSpeed = (v: number) => Math.min(MAX_RAMP_SPEED, Math.max(MIN_RAMP_SPEED, v));
+
+/** Playback speed at a clip-local frame (ramp-aware). */
+export function speedAt(c: Clip, frame: number): number {
+  return c.speedRamp ? clampSpeed(evaluateProperty(c.speedRamp, frame)) : c.speed;
+}
+
+/**
+ * Seconds of source consumed from the clip's start to clip-local `frames`
+ * (may be fractional). Ramps integrate per frame: each timeline frame advances
+ * the source by speed/fps, so preview, render and edits agree to the frame.
+ */
+export function sourceOffset(c: Clip, frames: number, fps: number): number {
+  if (!c.speedRamp) return (frames / fps) * c.speed;
+  const n = Math.floor(frames);
+  let s = 0;
+  for (let i = 0; i < n; i++) s += speedAt(c, i);
+  return (s + (frames - n) * speedAt(c, n)) / fps;
+}
+
 /** Seconds of source consumed by a clip. */
-export const sourceSpan = (c: Clip, fps: number) => (c.duration / fps) * c.speed;
+export const sourceSpan = (c: Clip, fps: number) => sourceOffset(c, c.duration, fps);
 
 /** Max timeline frames the clip could last from its current source in-point. */
 export function maxDuration(c: Clip, fps: number): number {
   if (!Number.isFinite(c.sourceDuration)) return Number.POSITIVE_INFINITY;
-  return Math.floor(((c.sourceDuration - c.sourceIn) * fps) / c.speed + 1e-6);
+  if (!c.speedRamp) return Math.floor(((c.sourceDuration - c.sourceIn) * fps) / c.speed + 1e-6);
+  const avail = (c.sourceDuration - c.sourceIn) * fps + 1e-6;
+  let used = 0, f = 0;
+  while (used + speedAt(c, f) <= avail && f < 10_000_000) used += speedAt(c, f++);
+  return f;
+}
+
+/**
+ * Re-bases a ramp after removing `delta` frames from the clip's head. Keys
+ * keep their exact curve: keys before the new start move to negative frames,
+ * so a partly-trimmed eased segment evaluates exactly as before.
+ */
+function shiftRamp(r: AnimatableProperty, delta: number): AnimatableProperty {
+  return { ...r, keyframes: r.keyframes.map((k) => ({ ...k, frame: k.frame - delta })) };
 }
 
 export function timelineDuration(tl: Timeline): number {
@@ -141,12 +176,13 @@ function withTrack(tl: Timeline, ti: number, clips: Clip[]): Timeline {
 
 /** Moves a clip's head by `delta` frames, adjusting its source in-point. */
 function shiftHead(c: Clip, delta: number, fps: number): Clip {
-  const sec = (delta / fps) * c.speed;
+  const sec = sourceOffset(c, delta, fps);
   return {
     ...c,
     start: c.start + delta,
     duration: c.duration - delta,
     sourceIn: c.reverse ? c.sourceIn : c.sourceIn + sec,
+    ...(c.speedRamp ? { speedRamp: shiftRamp(c.speedRamp, delta) } : {}),
   };
 }
 
@@ -406,6 +442,7 @@ export function setSpeed(tl: Timeline, clipId: string, speed: number, opts: { ri
   if (!(speed >= 0.1 && speed <= 16)) throw new EditError("Speed must be between 10% and 1600%");
   const ref = findClip(tl, clipId);
   assertUnlocked(ref.track);
+  if (ref.clip.speedRamp) throw new EditError("This clip has a speed ramp: remove it to set a constant speed");
   const span = sourceSpan(ref.clip, tl.fps);
   const duration = Math.max(1, Math.round((span * tl.fps) / speed));
   const updated = { ...ref.clip, speed, duration };
@@ -418,6 +455,26 @@ export function setSpeed(tl: Timeline, clipId: string, speed: number, opts: { ri
   return withTrack(tl, ref.trackIndex, clips);
 }
 
+/**
+ * Sets (or with null removes) a clip's speed ramp. The clip keeps its length;
+ * the ramp must not need more source media than the clip has.
+ */
+export function setSpeedRamp(tl: Timeline, clipId: string, ramp: AnimatableProperty | null): Timeline {
+  const ref = findClip(tl, clipId);
+  assertUnlocked(ref.track);
+  const c = ref.clip;
+  if (ramp && c.kind !== "video") throw new EditError("Speed ramps apply to video clips");
+  if (ramp && c.reverse) throw new EditError("Speed ramps can't be combined with reverse");
+  const clean = ramp && { value: clampSpeed(ramp.value), keyframes: ramp.keyframes.map((k) => ({ ...k, frame: Math.round(k.frame), value: clampSpeed(k.value) })) };
+  const next: Clip = { ...c, speedRamp: clean && clean.keyframes.length ? clean : null };
+  try {
+    checkSource(next, tl.fps);
+  } catch {
+    throw new EditError("Not enough source media for this speed ramp: lower the speed or shorten the clip");
+  }
+  return withTrack(tl, ref.trackIndex, ref.track.clips.map((x) => (x.id === clipId ? next : x)));
+}
+
 /** Generic property update for non-structural fields (gain, fades, transform, title…). */
 export function updateClip(
   tl: Timeline,
@@ -427,6 +484,7 @@ export function updateClip(
   const ref = findClip(tl, clipId);
   assertUnlocked(ref.track);
   const next = { ...ref.clip, ...patch };
+  if (next.reverse && next.speedRamp) throw new EditError("Speed ramps can't be combined with reverse");
   if (next.fadeIn < 0 || next.fadeOut < 0 || next.fadeIn + next.fadeOut > next.duration)
     throw new EditError("Fades must fit within the clip");
   if (next.crossfadeIn > 0) {

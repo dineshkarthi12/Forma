@@ -199,7 +199,7 @@ describe("ffmpeg helpers", () => {
     p = setKeyframe(p, 0, 0);
     p = setKeyframe(p, 50, 100);
     const expr = keyframeExpr(p, 2, 25).replace(/\\,/g, ",");
-    const evalAt = (t: number) => Function("t", "lt", "ifn", `return ${expr.replace(/if\(/g, "ifn(")}`)(t, (a: number, b: number) => a < b, (c: boolean, a: number, b: number) => (c ? a : b));
+    const evalAt = (t: number) => Function("t", "lt", "gte", "ifn", `return ${expr.replace(/if\(/g, "ifn(")}`)(t, (a: number, b: number) => a < b, (a: number, b: number) => a >= b, (c: boolean, a: number, b: number) => (c ? a : b));
     expect(evalAt(1)).toBe(0);
     expect(evalAt(3)).toBeCloseTo(50, 5);
     expect(evalAt(9)).toBe(100);

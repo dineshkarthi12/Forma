@@ -1,5 +1,5 @@
 import { bakeLut3D, compileGrade, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
-import { cuesAt, resolveAudioFrame, resolveVideoFrame, type Timeline } from "@forma/video-engine";
+import { cuesAt, resolveAudioFrame, resolveVideoFrame, speedAt, type Timeline } from "@forma/video-engine";
 import { LutGL } from "./lut-gl";
 import { useEffect, useReducer, useRef } from "react";
 
@@ -142,7 +142,7 @@ export function PreviewPlayer({ timeline, frame, playing, assets }: { timeline: 
         ctx.textBaseline = "middle";
         ctx.fillText(t.text, (t.x - 0.5) * c.width, (t.y - 0.5) * c.height);
       } else if (l.clip.assetId) {
-        const el = sync(l.clip.assetId, l.sourceTime, l.clip.reverse ? 1 : l.clip.speed, l.clip.muted ? null : audioGain.get(l.clip.assetId) ?? null);
+        const el = sync(l.clip.assetId, l.sourceTime, l.clip.reverse ? 1 : speedAt(l.clip, frame - l.clip.start), l.clip.muted ? null : audioGain.get(l.clip.assetId) ?? null);
         const w = el instanceof HTMLVideoElement ? el.videoWidth : el?.naturalWidth ?? 0;
         const h = el instanceof HTMLVideoElement ? el.videoHeight : el?.naturalHeight ?? 0;
         if (el && w && h) {

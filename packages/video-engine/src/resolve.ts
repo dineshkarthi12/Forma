@@ -1,5 +1,5 @@
 import { evaluateProperty } from "./keyframes";
-import { clipEnd } from "./ops";
+import { clipEnd, sourceOffset } from "./ops";
 import type { Clip, Timeline } from "./types";
 
 export interface ResolvedLayer {
@@ -16,6 +16,7 @@ export interface ResolvedLayer {
 
 /** Source time (s) shown by a clip at a timeline frame. */
 export function sourceTimeAt(clip: Clip, frame: number, fps: number): number {
+  if (clip.speedRamp) return clip.sourceIn + sourceOffset(clip, Math.max(0, frame - clip.start), fps);
   const local = (frame - clip.start) / fps;
   const span = (clip.duration / fps) * clip.speed;
   return clip.reverse ? clip.sourceIn + span - local * clip.speed : clip.sourceIn + local * clip.speed;
@@ -72,10 +73,13 @@ export const dbToGain = (db: number) => Math.pow(10, db / 20);
 
 export function resolveAudioFrame(tl: Timeline, frame: number): ResolvedAudio[] {
   const out: ResolvedAudio[] = [];
+  // Speed-ramped video mutes its (linked) audio — same as the render.
+  const ramped = new Set(tl.tracks.flatMap((t) => t.clips.filter((c) => c.kind === "video" && c.speedRamp && !c.reverse).map((c) => c.linkId ?? c.id)));
   for (const t of tl.tracks) {
     if (t.disabled) continue;
     for (const c of t.clips) {
       if (c.muted || frame < c.start || frame >= clipEnd(c)) continue;
+      if (ramped.has(c.linkId ?? c.id)) continue;
       if (c.kind !== "audio" && c.kind !== "video") continue;
       if (t.kind === "video" && c.kind === "video" && c.linkId) continue; // linked audio lives on audio track
       out.push({ clip: c, trackId: t.id, sourceTime: sourceTimeAt(c, frame, tl.fps), gain: dbToGain(c.gainDb + t.gainDb) * fadeFactor(c, frame) });

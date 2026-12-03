@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { addClip, createClip, createTimeline, evaluateProperty, setKeyframe, staticProp, updateClip, compileFfmpegRender, type SourceInfo, type Timeline } from "./index";
+import { addClip, createClip, createTimeline, evaluateProperty, setKeyframe, setSpeedRamp, sourceTimeAt, staticProp, updateClip, compileFfmpegRender, type SourceInfo, type Timeline } from "./index";
 import { probe, runRender } from "./node";
 
 const hasFfmpeg = (() => {
@@ -290,6 +290,38 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
     for (let i = 1; i < progress.length; i++) expect(progress[i]!).toBeGreaterThanOrEqual(progress[i - 1]! - 1e-9); // monotone over both passes
     expect(progress.at(-1)!).toBeLessThanOrEqual(1);
   }, 240_000);
+
+  it("renders a speed ramp frame-accurately (time remapping) and mutes its audio", async () => {
+    // Source frame n shows a white bar at x = 12n (n < 100): each output frame reveals which source frame it used.
+    const counter = join(dir, "counter.mp4");
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=25:d=4",
+      "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+      "-vf", "drawbox=x='300*t':y=0:w=8:h=ih:c=white:t=fill", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-qp", "0", "-c:a", "aac", "-shortest", counter]);
+    sources.counter = { path: counter, hasVideo: true, hasAudio: true };
+    let tl = createTimeline({ fps: 25, width: 640, height: 360 });
+    tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "ramp", assetId: "counter", start: 0, duration: 60, sourceDuration: 4 }));
+    const id = tl.tracks[0]!.clips[0]!.id;
+    tl = setSpeedRamp(tl, id, setKeyframe(setKeyframe(staticProp(1), 0, 0.5, { type: "easeIn" }), 60, 2));
+    const out = join(dir, "ramp.mp4");
+    const compiled = compileFfmpegRender(tl, (k) => sources[k], { preset: "h264-1080p", output: out, workDir: dir });
+    expect(compiled.warnings).toEqual(['Audio is muted on the speed-ramped clip "ramp"']);
+    await runRender(compiled, { workDir: dir });
+    const W = 640, H = 360;
+    const buf = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", out, "-vf", "format=gray", "-f", "rawvideo", "pipe:1"], { maxBuffer: 64 * 1024 * 1024 });
+    const frames = buf.length / (W * H);
+    expect(frames).toBe(60);
+    const clip = tl.tracks[0]!.clips[0]!;
+    let off = 0;
+    for (let k = 1; k < 59; k++) {
+      let sx = 0, n = 0;
+      for (let x = 0; x < W; x++) { const v = buf[k * W * H + 180 * W + x]!; if (v > 128) { sx += x; n++; } }
+      const shown = (2 * (sx / n) - 4) / 12; // source frame index under the bar
+      const expected = sourceTimeAt(clip, k, 25) * 25;
+      if (Math.abs(shown - expected) > 1.01) off++;
+    }
+    expect(off).toBe(0); // every output frame within one source frame of the editor's mapping
+    expect(audioRms(out, 0.2, 2)).toBeLessThan(0.001); // muted
+  }, 120_000);
 
   it("renders ProRes 422 HQ-profile container", async () => {
     const out = join(dir, "master.mov");

@@ -1,7 +1,7 @@
 import { bakeLut3D, compileGrade, formatCube, isNeutralGrade, normalizeGrade } from "@forma/color-engine";
 import { captionsToAss } from "./captions";
 import { evaluateProperty } from "./keyframes";
-import { clipEnd, sourceSpan, timelineDuration } from "./ops";
+import { clipEnd, sourceOffset, sourceSpan, timelineDuration } from "./ops";
 import { EditError, type AnimatableProperty, type Clip, type Timeline } from "./types";
 
 /**
@@ -97,17 +97,44 @@ const even = (v: number) => Math.max(2, Math.ceil(v / 2) * 2);
 export function keyframeExpr(p: AnimatableProperty, clipStartSec: number, fps: number, tVar = "t"): string {
   if (p.keyframes.length === 0) return num(p.value);
   const samples = sampleProperty(p);
-  const first = samples[0]![0];
   if (samples.length === 1) return num(samples[0]![1]);
-  const T = (f: number) => clipStartSec + f / fps;
-  let expr = num(samples[samples.length - 1]![1]);
-  for (let i = samples.length - 2; i >= 0; i--) {
-    const [f0, v0] = samples[i]!;
-    const [f1, v1] = samples[i + 1]!;
-    const seg = `${num(v0)}+(${num(v1 - v0)})*(${tVar}-${num(T(f0))})/${num(T(f1) - T(f0))}`;
-    expr = `if(lt(${tVar}\\,${num(T(f1))})\\,${seg}\\,${expr})`;
-  }
-  return `if(lt(${tVar}\\,${num(T(first))})\\,${num(samples[0]![1])}\\,${expr})`;
+  return piecewiseLinear(samples.map(([f, v]) => [clipStartSec + f / fps, v]), tVar);
+}
+
+/**
+ * Piecewise-linear FFmpeg expression in `v` through `pts` (x ascending),
+ * holding the end values outside the range. Built as a balanced tree of if()
+ * so even hundreds of segments stay a few levels deep (FFmpeg's expression
+ * parser rejects nesting deeper than ~98).
+ */
+export function piecewiseLinear(pts: Array<[number, number]>, v: string): string {
+  if (pts.length === 1) return num(pts[0]![1]);
+  const seg = (i: number) => {
+    const [x0, y0] = pts[i]!, [x1, y1] = pts[i + 1]!;
+    return `${num(y0)}+(${v}-${num(x0)})*${num((y1 - y0) / Math.max(1e-12, x1 - x0))}`;
+  };
+  const build = (lo: number, hi: number): string => {
+    if (lo === hi) return seg(lo);
+    const mid = (lo + hi) >> 1;
+    return `if(lt(${v}\\,${num(pts[mid + 1]![0])})\\,${build(lo, mid)}\\,${build(mid + 1, hi)})`;
+  };
+  const first = pts[0]!, last = pts[pts.length - 1]!;
+  return `if(lt(${v}\\,${num(first[0])})\\,${num(first[1])}\\,if(gte(${v}\\,${num(last[0])})\\,${num(last[1])}\\,${build(0, pts.length - 2)}))`;
+}
+
+/**
+ * Time-remap for a speed-ramped clip: output time (s, from the start of the
+ * visible range) as a piecewise-linear function of the input timestamp T
+ * (s, from the range's first source frame). Inverts the cumulative source
+ * offset sampled every few frames (≤ 200 segments).
+ */
+function rampTimeExpr(c: Clip, a0: number, a1: number, fps: number): string {
+  const base = sourceOffset(c, a0, fps);
+  const step = Math.max(1, Math.ceil((a1 - a0) / 200));
+  const pts: Array<[number, number]> = [];
+  for (let f = a0; f < a1; f += step) pts.push([sourceOffset(c, f, fps) - base, (f - a0) / fps]);
+  pts.push([sourceOffset(c, a1, fps) - base, (a1 - a0) / fps]);
+  return piecewiseLinear(pts, "T");
 }
 
 /** Escapes a file path for use inside a quoted filtergraph option. */
@@ -174,14 +201,19 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
           const src = c.assetId ? resolve(c.assetId) : undefined;
           if (!src?.hasVideo) throw new EditError(`Media for clip "${c.name}" is missing or has no video`);
           // Source range covering [visStart, visEnd) in timeline frames.
-          const fromSec = c.reverse
-            ? c.sourceIn + sourceSpan(c, fps) - ((visEnd - c.start) / fps) * c.speed
-            : c.sourceIn + ((visStart - c.start) / fps) * c.speed;
-          const durSec = lenSec * c.speed;
+          const ramp = !!c.speedRamp && !c.reverse;
+          const a0 = visStart - c.start, a1 = visEnd - c.start; // clip-local frame range
+          const fromSec = ramp
+            ? c.sourceIn + sourceOffset(c, a0, fps)
+            : c.reverse
+              ? c.sourceIn + sourceSpan(c, fps) - ((visEnd - c.start) / fps) * c.speed
+              : c.sourceIn + ((visStart - c.start) / fps) * c.speed;
+          const durSec = ramp ? sourceOffset(c, a1, fps) - sourceOffset(c, a0, fps) : lenSec * c.speed;
           const k = addInput(src, fromSec, durSec + 1 / fps);
           const chain = [`setpts=PTS-STARTPTS`];
           if (c.reverse) chain.push("reverse");
-          if (c.speed !== 1) chain.push(`setpts=PTS/${num(c.speed)}`);
+          if (ramp) chain.push(`setpts='(${rampTimeExpr(c, a0, a1, fps)})/TB'`);
+          else if (c.speed !== 1) chain.push(`setpts=PTS/${num(c.speed)}`);
           chain.push(`fps=${num(fps)}`, `trim=duration=${num(lenSec)}`);
           head = `[${k}:v]${chain.join(",")}`;
           if (c.kind === "video" && c.stabilize && opts.stabilizer === "none") {
@@ -286,6 +318,8 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
   }
 
   // ── audio ────────────────────────────────────────────────────────
+  // Speed-ramped video clips keep their picture timing; their (linked) audio is muted.
+  const rampedLinks = new Set(tl.tracks.flatMap((t) => t.clips.filter((c) => c.kind === "video" && c.speedRamp && !c.reverse).map((c) => c.linkId ?? c.id)));
   const sr = tl.sampleRate;
   graph.push(`anullsrc=r=${sr}:cl=stereo,atrim=duration=${num(total)}[sil]`);
   const aLabels: string[] = ["sil"];
@@ -296,6 +330,10 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
       if (c.muted || !c.assetId) continue;
       const contributes = c.kind === "audio" || (c.kind === "video" && !c.linkId);
       if (!contributes) continue;
+      if (rampedLinks.has(c.linkId ?? c.id)) {
+        warnings.add(`Audio is muted on the speed-ramped clip "${c.name}"`);
+        continue;
+      }
       const src = resolve(c.assetId);
       if (!src) throw new EditError(`Media for clip "${c.name}" is missing`);
       if (!src.hasAudio) continue;
