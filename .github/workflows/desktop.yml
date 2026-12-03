@@ -35,6 +35,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build workspace packages
         run: pnpm turbo run build --filter=@forma/desktop^...
+      - name: Bundle FFmpeg (downloaded, checksum/feature-verified)
+        working-directory: apps/desktop
+        run: |
+          case "${{ matrix.target }}" in
+            linux) node scripts/fetch-ffmpeg.mjs linux-x64 ;;
+            win) node scripts/fetch-ffmpeg.mjs win-x64 ;;
+            mac)
+              # The Intel build is verified under Rosetta on Apple Silicon runners.
+              softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+              node scripts/fetch-ffmpeg.mjs mac-arm64
+              node scripts/fetch-ffmpeg.mjs mac-x64 ;;
+          esac
       - name: Signing configuration
         # Signing runs only when the secrets exist; an empty CSC_LINK would be read
         # as a certificate path, so the variables are exported only when set.
@@ -50,8 +62,11 @@ jobs:
           fi
       - name: Package
         run: pnpm --filter @forma/desktop package:${{ matrix.target }}
-      - name: E2E against the packaged app
+      - name: E2E against the packaged app (must use its bundled FFmpeg)
         working-directory: apps/desktop
+        env:
+          FORMA_FFMPEG_STRICT: "1"
+          FORMA_EXPECT_BUNDLED_FFMPEG: "1"
         run: |
           case "${{ matrix.target }}" in
             linux) exe="$PWD/release/linux-unpacked/forma" ;;

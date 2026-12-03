@@ -11,6 +11,11 @@ files:
   - out/**/*
   - package.json
 asar: true
+# FFmpeg + ffprobe fetched by scripts/fetch-ffmpeg.mjs (CI) into vendor/ffmpeg/<os>-<arch>;
+# shipped as resources/ffmpeg and preferred over PATH by the app.
+extraResources:
+  - from: vendor/ffmpeg/${os}-${arch}
+    to: ffmpeg
 # The renderer's LibRaw worker and .wasm load from inside app.asar (fetch/Worker
 # over file:// work from asar); nothing needs unpacking.
 artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
@@ -54,5 +59,5 @@ fileAssociations:
   - ext: forma
     name: FORMA Project
     role: Editor
-# FFmpeg is resolved from FFMPEG_PATH or PATH (the .deb depends on it). Bundling a
-# per-platform FFmpeg build into Windows/macOS installers is a release task.
+# FFmpeg: bundled when vendor/ffmpeg/<os>-<arch> exists (installers built in CI);
+# otherwise the app falls back to FFMPEG_PATH or PATH (the .deb also depends on ffmpeg).

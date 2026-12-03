@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { parsePayload, type Channel } from "./ipc-schema";
 import { KIND_BY_EXT, MediaRegistry, RecoveryStore, loadProject, saveProject } from "./project-store";
 import { embeddedFontBytes } from "@forma/image-engine";
+import { resolveMediaTools } from "./media-tools";
 
 /** Burned-in captions use the editor's caption font (bundled Inter Bold, OFL). */
 const CAPTION_FONT = { family: "Inter", file: "Inter-Bold.ttf", data: embeddedFontBytes("inter-bold") };
@@ -23,8 +24,8 @@ const recovery = new RecoveryStore(join(app.getPath("userData"), "recovery"), ra
 const renders = new Map<string, AbortController>();
 let win: BrowserWindow | null = null;
 let currentProjectPath: string | null = null;
-const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
-const ffprobe = process.env.FFPROBE_PATH || "ffprobe";
+const tools = resolveMediaTools({ env: process.env, resourcesPath: process.resourcesPath, platform: process.platform });
+const { ffmpeg, ffprobe } = tools;
 
 function createWindow() {
   win = new BrowserWindow({
@@ -100,7 +101,7 @@ function handle<C extends Channel>(channel: C, fn: (payload: ReturnType<typeof p
 }
 
 function registerIpc() {
-  handle("app:info", () => ({ version: app.getVersion(), platform: process.platform, ffmpeg }));
+  handle("app:info", () => ({ version: app.getVersion(), platform: process.platform, ffmpeg, ffprobe, ffmpegSource: tools.source }));
 
   handle("media:import", async ({ kinds }) => {
     const exts = Object.entries(KIND_BY_EXT).filter(([, k]) => kinds.includes(k)).map(([e]) => e);

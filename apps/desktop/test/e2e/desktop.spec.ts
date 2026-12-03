@@ -42,6 +42,12 @@ test("secure renderer, crash recovery, import, photo export, project save and lo
   expect(surface.require).toBe("undefined");
   expect(surface.process).toBe("undefined");
   expect(surface.api).toContain("importMedia");
+  // Installer builds must use their bundled FFmpeg (CI sets this when testing packaged apps).
+  if (process.env.FORMA_EXPECT_BUNDLED_FFMPEG === "1") {
+    const info = (await page.evaluate(() => window.forma.info())) as { ffmpegSource: string; ffmpeg: string };
+    expect(info.ffmpegSource).toBe("bundled");
+    expect(info.ffmpeg).toMatch(/resources[\\/]ffmpeg[\\/]ffmpeg(\.exe)?$/);
+  }
 
   // Crash recovery prompt for the leftover snapshot.
   const rec = page.getByRole("dialog", { name: "Recover unsaved work?" });

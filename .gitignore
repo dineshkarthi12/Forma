@@ -21,3 +21,4 @@ playwright-report/
 apps/web/e2e/.fixtures/
 apps/desktop/out/
 dump.rdb
+apps/desktop/vendor/
