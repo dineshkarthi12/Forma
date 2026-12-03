@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import { redisConnectionFromUrl } from "@forma/shared";
 import { Queue } from "bullmq";
 import { CONFIG, type AppConfig } from "../config";
 
@@ -25,9 +26,8 @@ export class QueueService implements OnModuleDestroy {
     if (this.config.QUEUES_ENABLED !== "true") return null;
     let q = this.queues.get(name);
     if (!q) {
-      const url = new URL(this.config.REDIS_URL);
       q = new Queue(name, {
-        connection: { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined },
+        connection: redisConnectionFromUrl(this.config.REDIS_URL),
         defaultJobOptions: { attempts: 3, backoff: { type: "exponential", delay: 5000 }, removeOnComplete: 1000, removeOnFail: 5000 },
       });
       this.queues.set(name, q);

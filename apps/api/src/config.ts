@@ -17,6 +17,12 @@ const schema = z.object({
   QUEUES_ENABLED: z.enum(["true", "false"]).default("true"),
   /** Public WebSocket URL clients connect to with a ticket. */
   REALTIME_PUBLIC_URL: z.string().default("ws://localhost:4000/realtime"),
+  /**
+   * Reverse-proxy hops in front of the API whose X-Forwarded-For entries are
+   * trusted for the client IP (rate limits). 1 = the host's load balancer;
+   * 2 = a website proxy (Vercel /api rewrite) in front of that.
+   */
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(1),
 });
 
 export type AppConfig = z.infer<typeof schema>;

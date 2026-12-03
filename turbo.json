@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "globalEnv": ["NODE_ENV"],
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**", ".next/**", "!.next/cache/**", "out/**"] },
+    "build": { "dependsOn": ["^build"], "env": ["FORMA_API_ORIGIN", "NEXT_PUBLIC_*"], "outputs": ["dist/**", ".next/**", "!.next/cache/**", "out/**"] },
     "typecheck": { "dependsOn": ["^build"] },
     "test": { "dependsOn": ["^build"], "outputs": [] },
     "lint": { "dependsOn": ["^build"] },

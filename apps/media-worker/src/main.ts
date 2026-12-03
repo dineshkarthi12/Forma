@@ -1,9 +1,9 @@
 import { Worker, Queue } from "bullmq";
 import Redis from "ioredis";
+import { redisConnectionFromUrl } from "@forma/shared";
 import { contextFromEnv, processMedia, processPhotoExport, processRender, redisPublisher } from "./processors";
 
-const url = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
-const connection = { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined };
+const connection = redisConnectionFromUrl(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
 const concurrency = Number(process.env.WORKER_CONCURRENCY ?? 2);
 const ctx = contextFromEnv();
 const mediaQueue = new Queue("forma-media", { connection });

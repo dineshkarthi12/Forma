@@ -15,7 +15,7 @@ export async function createApp(): Promise<NestExpressApplication> {
     bodyParser: false,
     logger: config.NODE_ENV === "test" ? ["error"] : ["log", "warn", "error"],
   });
-  app.set("trust proxy", 1);
+  app.set("trust proxy", config.TRUST_PROXY);
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.enableCors({
     origin: config.CORS_ORIGINS.split(",").map((o) => o.trim()),

@@ -1,0 +1,19 @@
+# Docker build context for infrastructure/docker/server.Dockerfile
+.git
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/out
+**/.storage
+**/test-results
+**/playwright-report
+**/coverage
+apps/desktop/vendor
+apps/desktop/release
+apps/mobile/android
+apps/mobile/ios
+**/*.rdb
+**/.env
+**/.env.*
+!.env.example

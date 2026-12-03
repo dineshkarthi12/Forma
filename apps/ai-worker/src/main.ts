@@ -1,11 +1,11 @@
 import { registryFromEnv } from "@forma/ai-adapters";
 import { contextFromEnv, redisPublisher } from "@forma/media-worker";
 import Redis from "ioredis";
+import { redisConnectionFromUrl } from "@forma/shared";
 import { Queue, Worker } from "bullmq";
 import { processAi } from "./process";
 
-const url = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
-const connection = { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined };
+const connection = redisConnectionFromUrl(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
 const ctx = contextFromEnv();
 const registry = registryFromEnv(process.env);
 const mediaQueue = new Queue("forma-media", { connection });

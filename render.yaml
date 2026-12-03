@@ -1,0 +1,71 @@
+# Render Blueprint for the FORMA backend (API + media worker + AI worker,
+# PostgreSQL, Redis). The website stays on Vercel. Setup steps:
+# docs/development/deploy-render.md
+#
+# One service runs the API and both workers (FORMA_ROLE=all) so they share one
+# persistent disk for uploads and exports — no S3/R2 account needed.
+services:
+  - type: web
+    name: forma-api
+    runtime: docker
+    dockerfilePath: ./infrastructure/docker/server.Dockerfile
+    dockerContext: .
+    # Renders peaked at ~625 MB in testing; the 512 MB plan is too small.
+    plan: standard
+    region: singapore
+    healthCheckPath: /health
+    disk:
+      name: forma-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: FORMA_ROLE
+        value: all
+      - key: PORT
+        value: "4000"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: forma-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: forma-redis
+          property: connectionString
+      - key: STORAGE_DRIVER
+        value: filesystem
+      - key: STORAGE_ROOT
+        value: /data/storage
+      - key: FILE_SIGNING_SECRET
+        generateValue: true
+      # Your website address, e.g. https://forma-videos.vercel.app (entered when you create the Blueprint).
+      - key: CORS_ORIGINS
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"
+      # Render's load balancer + Vercel's /api proxy: trust two hops for the client IP.
+      - key: TRUST_PROXY
+        value: "2"
+      - key: WORKER_CONCURRENCY
+        value: "1"
+      # Optional AI providers (leave empty to keep AI features switched off).
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: STABILITY_API_KEY
+        sync: false
+
+  - type: keyvalue
+    name: forma-redis
+    plan: free
+    region: singapore
+    # BullMQ needs queued jobs to never be evicted.
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
+databases:
+  - name: forma-db
+    plan: basic-256mb
+    region: singapore
+    databaseName: forma
+    user: forma
+    postgresMajorVersion: "16"

@@ -6,6 +6,10 @@ import { AlertTriangle, FileAudio, FileImage, FileVideo, Palette, Star, Upload }
 import { useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 
+// Parts travel through the website's /api proxy; hosted proxies such as Vercel
+// cap request bodies at about 4.5 MB, so keep each part under that.
+const WEB_PART_SIZE = 4 * 1024 * 1024;
+
 interface Item { name: string; fraction: number; phase: string; error?: string }
 
 /** Drag-and-drop / picker upload with per-file resumable progress. */
@@ -20,7 +24,7 @@ export function UploadDropzone({ workspaceId, projectId, onUploaded, compact }: 
       setItems((x) => [...x, { name: file.name, fraction: 0, phase: "preparing" }]);
       const update = (p: Partial<Item>) => setItems((x) => x.map((it, i) => (i === idx || (it.name === file.name && i >= idx) ? { ...it, ...p } : it)));
       try {
-        const asset = await uploadFile(api, blobSource(file), { workspaceId, projectId, onProgress: (p) => update({ fraction: p.fraction, phase: p.phase }) });
+        const asset = await uploadFile(api, blobSource(file), { workspaceId, projectId, partSizeBytes: WEB_PART_SIZE, onProgress: (p) => update({ fraction: p.fraction, phase: p.phase }) });
         update({ fraction: 1, phase: "done" });
         onUploaded(asset);
       } catch (e) {

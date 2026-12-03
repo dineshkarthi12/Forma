@@ -43,6 +43,19 @@ describe("FormaClient", () => {
     const ne = (await net.me().catch((x) => x)) as ApiClientError;
     expect([ne.code, ne.retryable]).toEqual(["NETWORK", true]);
   });
+
+  it("reports a proxy 404 without an API error body as an unreachable server", async () => {
+    const proxy = new FormaClient({ baseUrl: "/api", client: "web", fetch: fakeFetch(() => new Response("<html>Not Found</html>", { status: 404 })) });
+    const e = (await proxy.signIn("a@b.co", "x").catch((x) => x)) as ApiClientError;
+    expect([e.code, e.status, e.retryable]).toEqual(["NETWORK", 404, true]);
+    expect(e.message).toMatch(/Can't reach the FORMA server \(404\)/);
+    const down = new FormaClient({ baseUrl: "/api", client: "web", fetch: fakeFetch(() => new Response("Internal Server Error", { status: 500 })) });
+    expect(((await down.me().catch((x) => x)) as ApiClientError).code).toBe("NETWORK");
+    // A real API 404 keeps its own code and message.
+    const real = new FormaClient({ baseUrl: "/api", client: "web", fetch: fakeFetch(() => Response.json({ error: { code: "NOT_FOUND", message: "Project not found" } }, { status: 404 })) });
+    const r = (await real.project("p").catch((x) => x)) as ApiClientError;
+    expect([r.code, r.message]).toEqual(["NOT_FOUND", "Project not found"]);
+  });
 });
 
 describe("uploadFile", () => {

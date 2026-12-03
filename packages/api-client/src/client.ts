@@ -55,6 +55,10 @@ export class FormaClient {
     const json = text ? (() => { try { return JSON.parse(text); } catch { return undefined; } })() : undefined;
     if (!res.ok) {
       const err = (json as ApiErrorBody | undefined)?.error;
+      // The FORMA API always answers with an error envelope. A bare 404 or 5xx
+      // comes from a proxy in front of it: the server isn't deployed, configured or awake.
+      if (!err && (res.status === 404 || res.status >= 500))
+        throw new ApiClientError(res.status, "NETWORK", `Can't reach the FORMA server (${res.status}). It may be starting up or not set up yet — try again in a minute.`);
       if (res.status === 401) this.opts.onUnauthenticated?.();
       throw new ApiClientError(res.status, err?.code ?? (res.status >= 500 ? "INTERNAL" : "VALIDATION_FAILED"), err?.message ?? `Request failed (${res.status})`, err?.details);
     }
