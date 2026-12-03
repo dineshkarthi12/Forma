@@ -46,7 +46,7 @@ test("secure renderer, crash recovery, import, photo export, project save and lo
   if (process.env.FORMA_EXPECT_BUNDLED_FFMPEG === "1") {
     const info = (await page.evaluate(() => window.forma.info())) as { ffmpegSource: string; ffmpeg: string };
     expect(info.ffmpegSource).toBe("bundled");
-    expect(info.ffmpeg).toMatch(/resources[\\/]ffmpeg[\\/]ffmpeg(\.exe)?$/);
+    expect(info.ffmpeg).toMatch(/resources[\\/]ffmpeg[\\/]ffmpeg(\.exe)?$/i); // macOS: Contents/Resources
   }
 
   // Crash recovery prompt for the leftover snapshot.

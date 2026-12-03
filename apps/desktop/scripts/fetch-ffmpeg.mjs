@@ -77,7 +77,9 @@ for (const url of spec.archives) {
   if (spec.checksums && !expected) throw new Error(`No published checksum for ${basename(url)}`);
   if (expected && expected !== d.sha256) throw new Error(`Checksum mismatch for ${basename(url)}`);
   provenance.push(`${d.url}\n  sha256 ${d.sha256}${expected ? " (matches published checksum)" : " (publisher has no checksum file; recorded here)"}`);
-  execFileSync("tar", ["-xf", d.file, "-C", work]);
+  // Windows: use the system bsdtar (handles .zip and C:\ paths; Git Bash's GNU tar reads "C:" as a host).
+  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, ["-xf", d.file, "-C", work]);
 }
 
 rmSync(out, { recursive: true, force: true });
