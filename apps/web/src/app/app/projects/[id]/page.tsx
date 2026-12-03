@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useState } from "react";
 import { AssetTile, UploadDropzone } from "@/components/app/media";
+import { BatchExportDialog, downloadPhotoZip, SyncEditsDialog } from "@/components/app/BatchPhotos";
 import { STATUS_TONE, statusLabel } from "@/components/app/projects";
 import { api, errorMessage } from "@/lib/api";
 import { useAsync, usePoll } from "@/lib/hooks";
@@ -30,6 +31,14 @@ function ProjectPageInner() {
   // Only fetch media once the project (and therefore its workspace) is known.
   const media = useAsync(() => (wid ? api.media(wid, { projectId: id, limit: 100 }) : Promise.resolve(null)), [wid, id]);
   const processing = !!media.data?.items.some((a) => a.status === "PROCESSING");
+  // Batch: select photos to export together or to sync edits across.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState<"export" | "sync" | null>(null);
+  const isPhoto = (a: MediaAssetDto) => (a.kind === "IMAGE" || a.kind === "RAW") && a.status === "READY";
+  const photos = media.data?.items.filter(isPhoto) ?? [];
+  const pickedPhotos = photos.filter((a) => picked.has(a.id));
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   usePoll(useCallback(() => void media.reload(), [media.reload]), processing, 10_000); // fallback; events drive updates
   useRealtimeEvent("media.updated", (e) => { if (e.projectId === id) void media.reload(); });
   useRealtimeEvent("project.saved", (e) => { if (e.projectId === id) void project.reload(); });
@@ -66,13 +75,37 @@ function ProjectPageInner() {
             {media.data && media.data.items.length === 0 ? (
               <EmptyState icon={<ImageIcon size={22} />} title="No media in this project" description="Upload photos to edit them, or video and audio to cut a timeline." />
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{media.data?.items.map((a) => <AssetTile key={a.id} asset={a} onOpen={() => openAsset(a)} />)}</div>
+              <>
+                {photos.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Batch actions">
+                    {selecting ? (
+                      <>
+                        <span className="text-body-sm text-text-secondary" aria-live="polite">{picked.size} selected</span>
+                        <Button size="sm" variant="ghost" onClick={() => setPicked(new Set(photos.map((a) => a.id)))}>Select all photos</Button>
+                        <Button size="sm" disabled={!pickedPhotos.length} onClick={() => setBatch("export")}>Export…</Button>
+                        <Button size="sm" disabled={pickedPhotos.length < 2} onClick={() => setBatch("sync")}>Sync edits…</Button>
+                        <Button size="sm" variant="ghost" onClick={() => { setSelecting(false); setPicked(new Set()); }}>Done</Button>
+                      </>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => setSelecting(true)}>Select photos</Button>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{media.data?.items.map((a) => (
+                  <AssetTile key={a.id} asset={a} selected={selecting ? picked.has(a.id) : undefined}
+                    onOpen={() => (selecting ? (isPhoto(a) ? toggle(a.id) : undefined) : openAsset(a))} />
+                ))}</div>
+              </>
             )}
           </div>
         )}
         {tab === "review" && <ReviewTab projectId={id} />}
         {tab === "versions" && <VersionsTab projectId={id} />}
-        {tab === "exports" && <ExportsTab projectId={id} />}
+        {tab === "exports" && <ExportsTab projectId={id} projectName={p.name} />}
+        <BatchExportDialog projectId={id} photos={pickedPhotos} open={batch === "export"} onClose={() => setBatch(null)}
+          onQueued={() => { setBatch(null); setSelecting(false); setPicked(new Set()); setTab("exports"); }} />
+        <SyncEditsDialog projectId={id} photos={pickedPhotos} open={batch === "sync"} onClose={() => setBatch(null)}
+          onSynced={() => { setBatch(null); void project.reload(); }} />
       </div>
     </div>
   );
@@ -147,8 +180,9 @@ function VersionsTab({ projectId }: { projectId: string }) {
   );
 }
 
-function ExportsTab({ projectId }: { projectId: string }) {
+function ExportsTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const toast = useToast();
+  const [zipping, setZipping] = useState<number | null>(null);
   const jobs = useAsync(() => api.exports(projectId), [projectId]);
   const active = !!jobs.data?.some((j) => j.status === "QUEUED" || j.status === "RUNNING");
   usePoll(useCallback(() => void jobs.reload(), [jobs.reload]), active, 10_000); // fallback
@@ -160,12 +194,29 @@ function ExportsTab({ projectId }: { projectId: string }) {
   });
   return (
     <div className="space-y-3">
-      <Notice tone="info">Video exports render in the cloud from the project's latest saved timeline. Photos export from the photo editor.</Notice>
+      <Notice tone="info">Video exports render in the cloud from the project's latest saved timeline. Photos export from the photo editor, or select several in Media to export them together.</Notice>
+      {new Set(jobs.data?.filter((j) => j.assetId && j.status === "SUCCEEDED").map((j) => j.assetId)).size > 1 && (
+        <div className="flex items-center gap-3">
+          <Button size="sm" icon={<Download size={14} />} loading={zipping !== null} onClick={async () => {
+            setZipping(0);
+            try {
+              const n = await downloadPhotoZip(jobs.data!, `${projectName.replace(/[^\w\- ]+/g, "").trim() || "photos"}-photos.zip`, setZipping);
+              toast({ title: `Downloaded ${n} photos as a ZIP`, tone: "success" });
+            } catch (e) {
+              toast({ title: "Couldn't build the ZIP", description: errorMessage(e), tone: "danger" });
+            } finally {
+              setZipping(null);
+            }
+          }}>Download all photos (ZIP)</Button>
+          {zipping !== null && <ProgressBar className="w-48" value={zipping} label="Preparing ZIP" />}
+        </div>
+      )}
       {jobs.data?.length === 0 && <EmptyState title="No exports yet" description="Open the timeline and choose Export." />}
       {jobs.data?.map((j) => (
         <Card key={j.id} className="flex flex-wrap items-center gap-4 p-4">
           <div className="min-w-[200px] flex-1">
-            <p className="text-body-sm font-semibold">{j.preset}</p>
+            <p className="text-body-sm font-semibold">{j.fileName}</p>
+            <p className="text-caption text-text-muted">{j.preset}</p>
             <p className="text-caption text-text-secondary">{new Date(j.createdAt).toLocaleString()}</p>
             {(j.status === "RUNNING" || j.status === "QUEUED") && <ProgressBar className="mt-2" value={j.progress} label="Render progress" />}
             {j.error && <p className="mt-1 text-caption text-danger">{j.error}</p>}

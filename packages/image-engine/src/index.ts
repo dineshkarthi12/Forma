@@ -12,3 +12,4 @@ export * from "./retouch";
 export * from "./overlays";
 export * from "./raster";
 export { parseTrueType, type ParsedFont } from "./ttf";
+export * from "./sync";

@@ -59,7 +59,7 @@ const KIND_ICON = { IMAGE: FileImage, RAW: FileImage, VIDEO: FileVideo, AUDIO: F
 export function AssetTile({ asset, onOpen, selected }: { asset: MediaAssetDto; onOpen?: () => void; selected?: boolean }) {
   const Icon = KIND_ICON[asset.kind];
   return (
-    <button type="button" onClick={onOpen} aria-label={`${asset.name}, ${asset.kind.toLowerCase()}, ${asset.status.toLowerCase()}`}
+    <button type="button" onClick={onOpen} aria-pressed={selected} aria-label={`${asset.name}, ${asset.kind.toLowerCase()}, ${asset.status.toLowerCase()}`}
       className={cn("group flex flex-col overflow-hidden rounded-lg border bg-surface text-left transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:shadow-focus", selected ? "border-accent ring-2 ring-accent/40" : "border-border")}>
       <div className="relative flex aspect-[4/3] items-center justify-center bg-surface2">
         {asset.thumbnailUrl ? <img src={asset.thumbnailUrl} alt="" className="h-full w-full object-cover" loading="lazy" /> : asset.status === "PROCESSING" ? <Spinner className="text-text-muted" /> : <Icon size={28} className="text-text-muted" />}

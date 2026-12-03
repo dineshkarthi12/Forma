@@ -85,6 +85,8 @@ export async function exportDto(j: ExportJob, sign: Signer): Promise<ExportJobDt
     status: j.status,
     progress: j.progress,
     error: j.error,
+    fileName: j.fileName,
+    assetId: j.assetId ?? null,
     outputUrl: j.status === "SUCCEEDED" ? await sign(j.outputKey, j.fileName) : null,
     createdAt: j.createdAt.toISOString(),
     finishedAt: j.finishedAt?.toISOString() ?? null,

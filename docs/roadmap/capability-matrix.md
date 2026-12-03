@@ -32,7 +32,7 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | 16-bit export (PNG · TIFF) | ✅ (S) | ⬜ | ✅ (S) | Engine renders 16-bit end to end (identity round-trip ≤ 24/65535; > 5000 distinct levels through an edit); exact encoders verified by FFmpeg; RAW exports keep the 16-bit development (grey patch exact to 16-bit); web E2E |
 | Print colour profiles (CMYK/ICC soft-proofing), 16-bit TIFF/PNG *sources* | ⬜ | ⬜ | ⬜ | 16-bit sources are decoded at 8 bits today |
 | GPU (WebGL2) live preview | ✅ | ✅ | ⬜ | Pipeline baked into two 3D LUTs around the vignette + per-pixel geometry; golden test vs CPU (mean ≤ 0.5, p99 ≤ 4 codes, identity exact); E2E drag test. CPU worker stays authoritative (detail, scopes, export) |
-| Batch processing | ⬜ | ⬜ | ⬜ | |
+| Batch export & sync edits | ✅ | ⬜ | ⬜ | Web: select photos in a project → export them together on the server (JPEG/PNG/WebP/PNG 16/TIFF 16, quality, long-edge limit; one job each, live progress) and **Download all photos (ZIP)** (built in the browser, stored entries); **Sync edits** copies chosen setting groups (light, colour, curve, detail, effects, grade, crop, layers, text, spots) from one photo to the others in a single saved version, retrying on version conflicts. Engine tests (group copying, fresh ids, source untouched), ZIP tests (validated by Python zipfile), web E2E (edit → sync → batch export → ZIP contents → synced exposure persisted). Desktop/mobile batch: not yet |
 
 ## FORMA Video
 

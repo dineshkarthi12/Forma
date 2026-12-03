@@ -258,6 +258,10 @@ export interface ExportJobDto {
   id: string;
   projectId: string;
   preset: string;
+  /** Output file name (e.g. "ridge-edit.jpg"). */
+  fileName: string;
+  /** Photo exports: the asset rendered. */
+  assetId: string | null;
   status: JobStatus;
   progress: number;
   error: string | null;
