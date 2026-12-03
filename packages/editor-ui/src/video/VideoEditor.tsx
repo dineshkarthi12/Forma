@@ -268,6 +268,20 @@ function Inspector({ clip, frame, fps, apply, setLive, timeline }: {
           {prop("rotation", "Rotation", -180, 180, 0.5, 0)}
         </PanelSection>
       )}
+      {clip.kind === "video" && (
+        <PanelSection title="Stabilise">
+          <div className="flex items-center justify-between text-panel text-text-secondary">Stabilise on export
+            <Switch label="Stabilise on export" checked={!!clip.stabilize} onChange={(v) => upd(v ? "Stabilise" : "Remove stabilisation", { stabilize: v ? { smoothing: 20 } : null })} />
+          </div>
+          {clip.stabilize && (
+            <>
+              <Slider label="Smoothness" min={2} max={60} step={1} value={clip.stabilize.smoothing} format={(v) => `${v} frames`}
+                onChange={() => undefined} onCommit={(v) => upd("Stabilisation smoothness", { stabilize: { smoothing: v } }, `${clip.id}.stab`)} />
+              <p className="mt-1 text-caption text-text-muted">Analysed and applied when you export (two passes). The preview shows the original motion.</p>
+            </>
+          )}
+        </PanelSection>
+      )}
       {(clip.kind === "video" || clip.kind === "image") && (() => {
         const g = clip.grade ?? NEUTRAL_GRADE;
         const liveGrade = (next: ColorGrade) => { try { setLive(updateClip(timeline, clip.id, { grade: next })); } catch { /* locked */ } };

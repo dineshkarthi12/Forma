@@ -42,6 +42,8 @@ export interface CompileOptions {
 
 export interface CompiledRender {
   args: string[];
+  /** FFmpeg runs needed before `args` (e.g. stabilisation analysis), in order. */
+  passes: Array<{ label: string; args: string[]; durationSec: number }>;
   files: Array<{ name: string; content: string | Uint8Array }>;
   durationSec: number;
   /** Features the renderer approximated or ignored — shown to the user, never hidden. */
@@ -123,6 +125,7 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
   const inputs: string[] = [];
   const graph: string[] = [];
   const files: CompiledRender["files"] = [];
+  const passes: CompiledRender["passes"] = [];
   const warnings = new Set<string>();
   let inputIndex = 0;
   const wantVideo = preset.video.length > 0;
@@ -170,11 +173,28 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
             : c.sourceIn + ((visStart - c.start) / fps) * c.speed;
           const durSec = lenSec * c.speed;
           const k = addInput(src, fromSec, durSec + 1 / fps);
-          const chain = [`[${k}:v]setpts=PTS-STARTPTS`];
+          const chain = [`setpts=PTS-STARTPTS`];
           if (c.reverse) chain.push("reverse");
           if (c.speed !== 1) chain.push(`setpts=PTS/${num(c.speed)}`);
           chain.push(`fps=${num(fps)}`, `trim=duration=${num(lenSec)}`);
-          head = chain.join(",");
+          head = `[${k}:v]${chain.join(",")}`;
+          if (c.kind === "video" && c.stabilize) {
+            // Two-pass vidstab: analyse exactly the frames this clip uses (same seek, speed and
+            // reverse chain), then smooth the camera path; optzoom crops just enough to hide edges.
+            const trf = `${opts.workDir}/stab_${label}.trf`;
+            const smoothing = Math.round(Math.min(60, Math.max(1, Number(c.stabilize.smoothing) || 15)));
+            passes.push({
+              label: `Analysing motion in "${c.name}"`,
+              durationSec: lenSec,
+              args: [
+                "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
+                ...(src.still ? [] : ["-ss", num(Math.max(0, fromSec))]), "-t", num(durSec + 1 / fps), "-i", src.path,
+                "-filter_complex", `[0:v]${chain.join(",")},vidstabdetect=shakiness=6:accuracy=15:result='${escapePath(trf)}'[o]`,
+                "-map", "[o]", "-f", "null", "-",
+              ],
+            });
+            head += `,vidstabtransform=input='${escapePath(trf)}':smoothing=${smoothing}:zoom=0:optzoom=1:interpol=bicubic:crop=black`;
+          }
         }
         // Colour grade: baked to a 65³ LUT so the render evaluates exactly the
         // editor's grading function (max error ≈ 1.8 8-bit code values).
@@ -317,7 +337,7 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
     "-nostats",
     opts.output,
   ];
-  return { args, files, durationSec: total, warnings: [...warnings] };
+  return { args, passes, files, durationSec: total, warnings: [...warnings] };
 }
 
 /** Parses `-progress pipe:1` output into a 0–1 fraction. Returns null for unrelated lines. */

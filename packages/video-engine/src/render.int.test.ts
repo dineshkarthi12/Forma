@@ -237,6 +237,55 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
     expect(whiteIn(1.6)).toBe(0);
   }, 180_000);
 
+  it("stabilises shaky footage with a two-pass vidstab render", async () => {
+    // A textured scene with one white marker, filmed by a "shaky camera": the crop jitters every frame.
+    const shaky = join(dir, "shaky.mp4");
+    // Non-repeating texture (one still), so motion estimation has no ambiguous matches.
+    const still = join(dir, "texture.png");
+    execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "nullsrc=s=1440x880,geq=lum='40+150*random(1)':cb=128:cr=128",
+      "-vf", "gblur=sigma=2.5,drawbox=x=700:y=420:w=40:h=40:c=white:t=fill", "-frames:v", "1", still]);
+    execFileSync("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "25", "-t", "3", "-i", still,
+      "-vf", "crop=1280:720:'80+36*sin(n*1.9)+22*sin(n*0.7)':'80+28*sin(n*2.6)'",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-qp", "8", shaky,
+    ]);
+    sources.shaky = { path: shaky, hasVideo: true, hasAudio: false };
+    const make = (stab: boolean) => {
+      let tl = createTimeline({ fps: 25, width: 640, height: 360 });
+      tl = addClip(tl, tl.tracks[0]!.id, createClip({ kind: "video", name: "shaky", assetId: "shaky", start: 0, duration: 75, sourceDuration: 3 }));
+      return stab ? updateClip(tl, tl.tracks[0]!.clips[0]!.id, { stabilize: { smoothing: 30 } }) : tl;
+    };
+    /** Standard deviation (px) of the white marker's centroid across frames: how much the picture shakes. */
+    const jitter = (file: string) => {
+      const W = 640, H = 360;
+      const buf = execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", file, "-vf", "format=gray", "-f", "rawvideo", "pipe:1"], { maxBuffer: 256 * 1024 * 1024 });
+      const n = buf.length / (W * H);
+      const xs: number[] = [], ys: number[] = [];
+      for (let f = 8; f < n - 8; f++) {
+        let sx = 0, sy = 0, k = 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (buf[f * W * H + y * W + x]! > 235) { sx += x; sy += y; k++; }
+        if (k) { xs.push(sx / k); ys.push(sy / k); }
+      }
+      const sd = (v: number[]) => { const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length); };
+      return Math.hypot(sd(xs), sd(ys));
+    };
+    const progress: number[] = [];
+    const outs: Record<string, string> = {};
+    for (const stab of [false, true]) {
+      const out = join(dir, `shaky-${stab ? "stab" : "raw"}.mp4`);
+      const compiled = compileFfmpegRender(make(stab), (id) => sources[id], { preset: "h264-1080p", output: out, workDir: join(dir, `wd-${stab}`) });
+      expect(compiled.passes).toHaveLength(stab ? 1 : 0);
+      await runRender(compiled, { workDir: join(dir, `wd-${stab}`), onProgress: (p) => { if (stab) progress.push(p); } });
+      outs[String(stab)] = out;
+    }
+    const raw = jitter(outs.false!), stab = jitter(outs.true!);
+    expect(raw).toBeGreaterThan(8); // the source really shakes
+    expect(stab).toBeLessThan(raw * 0.35); // stabilised: most of the shake removed
+    expect(progress.length).toBeGreaterThan(2);
+    for (let i = 1; i < progress.length; i++) expect(progress[i]!).toBeGreaterThanOrEqual(progress[i - 1]! - 1e-9); // monotone over both passes
+    expect(progress.at(-1)!).toBeLessThanOrEqual(1);
+  }, 240_000);
+
   it("renders ProRes 422 HQ-profile container", async () => {
     const out = join(dir, "master.mov");
     await runRender(compileFfmpegRender(baseTimeline(), (id) => sources[id], { preset: "prores-422-1080p", output: out, workDir: dir }), { workDir: dir });

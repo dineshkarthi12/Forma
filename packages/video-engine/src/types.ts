@@ -76,6 +76,8 @@ export interface Clip {
   linkId?: string;
   /** Colour grade for video/image clips (FORMA Color); rendered via a baked 3D LUT. */
   grade?: ColorGrade | null;
+  /** Video stabilisation (two-pass vidstab on export). `smoothing` = frames each side, 1–60. */
+  stabilize?: { smoothing: number } | null;
 }
 
 export interface Track {

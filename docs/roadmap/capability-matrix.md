@@ -47,7 +47,8 @@ Platforms: **W** web · **D** desktop · **M** mobile · **S** server/workers.
 | Render cancellation | ✅ | ✅ | — | worker `skips jobs cancelled`; API cancel |
 | Captions / subtitles track | ✅ | ✅ | ⬜ | Caption cues on the timeline (CC lane: click to seek, drag to move), cue editor (text, in/out from the playhead, delete), SRT and WebVTT import/export (round-trips to the frame; tags/BOM/CRLF handled), language tag, style (size, top/bottom, box), shown in the preview and **burned into renders** by FFmpeg/libass with the bundled Inter Bold (cloud and desktop). video-engine caption tests + real FFmpeg burn-in render test (text present only while each cue is on screen); web E2E (add/type → preview, import SRT, edit, export .srt exact, reload, cloud render checked frame by frame). Tamil and other complex scripts burn in correctly via libass shaping when a font covering them is installed on the render machine (fonts-noto-core in CI/setup); verified on Linux |
 | Automatic captions (speech → text) | ⬜ | ⬜ | ⬜ | Planned with self-hosted Whisper (whisper.cpp, free). **Blocked here:** the official model download host (us.aws.cdn.hf.co) is not allowed in this environment |
-| Multicam, nested sequences, speed ramps, stabilisation | ⬜ | ⬜ | ⬜ | |
+| Video stabilisation | ✅ cloud | ✅ local | ⬜ | Per-clip “Stabilise on export” with smoothness. Two-pass FFmpeg vidstab: an analysis pass over exactly the frames the clip uses (same seek, speed and reverse chain), then vidstabtransform with a static optimal zoom so no edges show; render progress covers both passes. Render test on synthetic shaky footage: marker shake 17.8 px → 0.3 px. Web E2E enables it before a cloud render. Limit: the editor preview shows the original motion |
+| Multicam, nested sequences, speed ramps | ⬜ | ⬜ | ⬜ | |
 | Browser-side encode (WebCodecs) | ⬜ | — | — | |
 
 ## FORMA Color / Motion / AI

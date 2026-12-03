@@ -47,12 +47,20 @@ export function CaptionsPanel({ timeline, frame, selectedCue, onSelectCue, onSee
   useEffect(() => {
     if (selectedCue) list.current?.querySelector(`[data-cue="${selectedCue}"]`)?.scrollIntoView({ block: "nearest" });
   }, [selectedCue]);
+  // Focus a newly added cue once React has rendered it.
+  const focusCue = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusCue.current;
+    if (!id) return;
+    const el = document.getElementById(`cue-text-${id}`) as HTMLTextAreaElement | null;
+    if (el) { el.focus(); focusCue.current = null; }
+  }, [track.cues]);
 
   const add = () => {
     let id = "";
     apply("Add caption", (t) => { const r = addCue(t, frame); id = r.cue.id; return r.timeline; });
     onSelectCue(id || null);
-    setTimeout(() => (document.getElementById(`cue-text-${id}`) as HTMLTextAreaElement | null)?.focus(), 0);
+    focusCue.current = id || null;
   };
   const importFile = async (f: File) => {
     try {

@@ -21,20 +21,18 @@ export class RenderError extends Error {
   }
 }
 
-export async function runRender(compiled: CompiledRender, opts: RunOptions): Promise<void> {
-  await mkdir(opts.workDir, { recursive: true });
-  for (const f of compiled.files) await writeFile(join(opts.workDir, f.name), f.content);
-  await new Promise<void>((resolve, reject) => {
-    const proc = spawn(opts.ffmpegPath ?? "ffmpeg", compiled.args, { stdio: ["ignore", "pipe", "pipe"] });
+function runWithProgress(path: string, args: string[], durationSec: number, opts: RunOptions, onProgress: (f: number) => void): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const proc = spawn(path, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     let buf = "";
     proc.stdout.on("data", (d: Buffer) => {
       buf += d.toString();
       let nl: number;
       while ((nl = buf.indexOf("\n")) >= 0) {
-        const p = parseProgress(buf.slice(0, nl), compiled.durationSec);
+        const p = parseProgress(buf.slice(0, nl), durationSec);
         buf = buf.slice(nl + 1);
-        if (p !== null) opts.onProgress?.(p);
+        if (p !== null) onProgress(p);
       }
     });
     proc.stderr.on("data", (d: Buffer) => {
@@ -50,6 +48,27 @@ export async function runRender(compiled: CompiledRender, opts: RunOptions): Pro
       else reject(new RenderError(`FFmpeg exited with code ${code}`, stderr));
     });
   });
+}
+
+/**
+ * Runs a compiled render: helper files, then any analysis passes, then the
+ * main encode. Progress is reported over the whole job (passes take the first
+ * share, proportional to their media duration, weighted lighter than encoding).
+ */
+export async function runRender(compiled: CompiledRender, opts: RunOptions): Promise<void> {
+  await mkdir(opts.workDir, { recursive: true });
+  for (const f of compiled.files) await writeFile(join(opts.workDir, f.name), f.content);
+  const ff = opts.ffmpegPath ?? "ffmpeg";
+  const passes = compiled.passes ?? [];
+  const weights = [...passes.map((p) => p.durationSec * 0.5), compiled.durationSec];
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  let done = 0;
+  for (let i = 0; i < passes.length; i++) {
+    const p = passes[i]!;
+    await runWithProgress(ff, p.args, p.durationSec, opts, (f) => opts.onProgress?.((done + f * weights[i]!) / total));
+    done += weights[i]!;
+  }
+  await runWithProgress(ff, compiled.args, compiled.durationSec, opts, (f) => opts.onProgress?.((done + f * compiled.durationSec) / total));
 }
 
 export interface ProbeResult {

@@ -18,6 +18,10 @@ test("upload video → proxy → timeline edit → cloud render succeeds", async
   for (let i = 0; i < 50; i++) await page.keyboard.press("ArrowRight");
   await page.getByRole("button", { name: "Split at playhead (⌘K)" }).click();
   await expect(page.getByRole("button", { name: /^clip\.mp4, 2\.0 seconds/ })).toHaveCount(4);
+  // Stabilise the first video clip: the cloud render then runs a vidstab analysis pass first.
+  await page.getByRole("button", { name: /^clip\.mp4, 2\.0 seconds/ }).first().click();
+  await page.getByRole("switch", { name: "Stabilise on export" }).click();
+  await expect(page.getByRole("slider", { name: "Smoothness" })).toBeVisible();
   await expect(page.getByText("Saved")).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole("button", { name: "Export" }).click();
