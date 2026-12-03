@@ -10,6 +10,7 @@ import { parsePayload, type Channel } from "./ipc-schema";
 import { KIND_BY_EXT, MediaRegistry, RecoveryStore, loadProject, saveProject } from "./project-store";
 import { embeddedFontBytes } from "@forma/image-engine";
 import { resolveMediaTools } from "./media-tools";
+import { execFile } from "node:child_process";
 
 /** Burned-in captions use the editor's caption font (bundled Inter Bold, OFL). */
 const CAPTION_FONT = { family: "Inter", file: "Inter-Bold.ttf", data: embeddedFontBytes("inter-bold") };
@@ -26,6 +27,11 @@ let win: BrowserWindow | null = null;
 let currentProjectPath: string | null = null;
 const tools = resolveMediaTools({ env: process.env, resourcesPath: process.resourcesPath, platform: process.platform });
 const { ffmpeg, ffprobe } = tools;
+/** Whether this FFmpeg build has vid.stab (some macOS builds don't): checked once, lazily. */
+let vidstab: Promise<boolean> | null = null;
+const hasVidstab = () => (vidstab ??= new Promise((resolve) => {
+  execFile(ffmpeg, ["-hide_banner", "-filters"], { maxBuffer: 4 * 1024 * 1024 }, (err, out) => resolve(!err && /\svidstabdetect\s/.test(out)));
+}));
 
 function createWindow() {
   win = new BrowserWindow({
@@ -174,7 +180,7 @@ function registerIpc() {
     void (async () => {
       try {
         // Rendering runs in child FFmpeg processes, never on the UI thread.
-        const compiled = compileFfmpegRender(tl, sources, { preset: preset as ExportPresetId, output, workDir, captionFont: CAPTION_FONT });
+        const compiled = compileFfmpegRender(tl, sources, { preset: preset as ExportPresetId, output, workDir, captionFont: CAPTION_FONT, stabilizer: (await hasVidstab()) ? "vidstab" : "none" });
         await runRender(compiled, { workDir, ffmpegPath: ffmpeg, signal: ac.signal, onProgress: (p) => win?.webContents.send("render:progress", { id, progress: p }) });
         const info = await probe(output, ffprobe);
         win?.webContents.send("render:done", { id, path: output, durationSec: info.durationSec, warnings: compiled.warnings });

@@ -37,6 +37,8 @@ jobs:
         run: pnpm turbo run build --filter=@forma/desktop^...
       - name: Bundle FFmpeg (downloaded, checksum/feature-verified)
         working-directory: apps/desktop
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           case "${{ matrix.target }}" in
             linux) node scripts/fetch-ffmpeg.mjs linux-x64 ;;

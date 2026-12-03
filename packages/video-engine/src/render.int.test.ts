@@ -278,6 +278,11 @@ describe.skipIf(!hasFfmpeg)("FFmpeg render (real output)", () => {
       await runRender(compiled, { workDir: join(dir, `wd-${stab}`), onProgress: (p) => { if (stab) progress.push(p); } });
       outs[String(stab)] = out;
     }
+    // FFmpeg builds without vid.stab: stabilisation is skipped and reported, never silently degraded.
+    const skip = compileFfmpegRender(make(true), (id) => sources[id], { preset: "h264-1080p", output: join(dir, "x.mp4"), workDir: join(dir, "wd-x"), stabilizer: "none" });
+    expect(skip.passes).toHaveLength(0);
+    expect(skip.args.join(" ")).not.toContain("vidstab");
+    expect(skip.warnings).toEqual(['Stabilisation skipped for "shaky": this FFmpeg build has no vid.stab']);
     const raw = jitter(outs.false!), stab = jitter(outs.true!);
     expect(raw).toBeGreaterThan(8); // the source really shakes
     expect(stab).toBeLessThan(raw * 0.35); // stabilised: most of the shake removed

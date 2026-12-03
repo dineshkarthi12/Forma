@@ -32,6 +32,12 @@ export type ExportPresetId = keyof typeof EXPORT_PRESETS;
 export interface CompileOptions {
   preset: ExportPresetId;
   output: string;
+  /**
+   * "vidstab" (two-pass, default) or "none" for FFmpeg builds without vid.stab:
+   * stabilisation is then skipped and reported as a warning (FFmpeg's single-pass
+   * deshake was tested and removed too little shake to be worth shipping).
+   */
+  stabilizer?: "vidstab" | "none";
   /** TrueType font for burned-in captions (the editor's caption font); libass falls back to a system font otherwise. */
   captionFont?: { family: string; file: string; data: Uint8Array };
   /** Directory for generated helper files (title text). */
@@ -178,7 +184,9 @@ export function compileFfmpegRender(tl: Timeline, resolve: SourceResolver, opts:
           if (c.speed !== 1) chain.push(`setpts=PTS/${num(c.speed)}`);
           chain.push(`fps=${num(fps)}`, `trim=duration=${num(lenSec)}`);
           head = `[${k}:v]${chain.join(",")}`;
-          if (c.kind === "video" && c.stabilize) {
+          if (c.kind === "video" && c.stabilize && opts.stabilizer === "none") {
+            warnings.add(`Stabilisation skipped for "${c.name}": this FFmpeg build has no vid.stab`);
+          } else if (c.kind === "video" && c.stabilize) {
             // Two-pass vidstab: analyse exactly the frames this clip uses (same seek, speed and
             // reverse chain), then smooth the camera path; optzoom crops just enough to hide edges.
             const trf = `${opts.workDir}/stab_${label}.trf`;

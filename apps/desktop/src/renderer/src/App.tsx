@@ -95,7 +95,11 @@ export function App() {
   useEffect(() => {
     const offs = [
       window.forma.onRenderProgress((d) => setRender((r) => (r && r.id === d.id ? { ...r, progress: d.progress } : r))),
-      window.forma.onRenderDone((d) => { setRender(null); toast({ title: "Render complete", description: `${d.path} · ${d.durationSec.toFixed(2)} s`, tone: "success" }); }),
+      window.forma.onRenderDone((d) => {
+        setRender(null);
+        const warnings = (d as { warnings?: string[] }).warnings ?? [];
+        toast({ title: warnings.length ? "Render complete, with notes" : "Render complete", description: [`${d.path} · ${d.durationSec.toFixed(2)} s`, ...warnings].join("\n"), tone: warnings.length ? "info" : "success" });
+      }),
       window.forma.onRenderError((d) => { setRender(null); toast({ title: "Render failed", description: d.message, tone: "danger" }); }),
     ];
     return () => offs.forEach((o) => o());
