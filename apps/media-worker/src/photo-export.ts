@@ -59,6 +59,16 @@ export async function processPhotoExport(ctx: WorkerContext, exportJobId: string
       const { data, info } = await sharp(input, { limitInputPixels: 300_000_000 }).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       source8 = { width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
     }
+    // Pictures placed by image layers: other assets of this workspace, decoded (≤ 4096 px).
+    const layerImages: Record<string, RgbaImage> = {};
+    for (const id of new Set(edit.layers.filter((l) => l.kind === "image" && l.image).map((l) => l.image!.assetId))) {
+      const a = await ctx.prisma.mediaAsset.findFirst({ where: { id, workspaceId: job.workspaceId, deletedAt: null } });
+      const key = a ? (a.kind === "RAW" ? a.previewKey : a.kind === "IMAGE" ? a.originalKey : null) : null;
+      if (!key) continue; // missing pictures are skipped, as in the editor
+      const bytes = await readAll((await ctx.storage.get(key)).body);
+      const { data, info } = await sharp(bytes, { limitInputPixels: 300_000_000 }).rotate().resize(4096, 4096, { fit: "inside", withoutEnlargement: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      layerImages[id] = { width: info.width, height: info.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength) };
+    }
     await ctx.prisma.exportJob.update({ where: { id: job.id }, data: { progress: 0.3 } });
     await emit("RUNNING", 0.3);
     let encoded: Buffer;
@@ -68,12 +78,12 @@ export async function processPhotoExport(ctx: WorkerContext, exportJobId: string
       const src16 = developed ? encodeSrgb16(developed) : widen16(source8!);
       const full = outputSize(src16.width, src16.height, edit.geometry);
       const scale = params.maxEdge && Math.max(full.width, full.height) > params.maxEdge ? params.maxEdge / Math.max(full.width, full.height) : 1;
-      const out = renderPhoto16(src16, edit, { lut, scale, detailScale: scale });
+      const out = renderPhoto16(src16, edit, { lut, scale, detailScale: scale, layerImages });
       await emit("RUNNING", 0.85);
       encoded = fmt === "tiff" ? encodeTiff16(out) : encodePng16(out);
       [outW, outH] = [out.width, out.height];
     } else {
-      let out = renderPhoto(developed ? encodeSrgb8(developed) : source8!, edit, { lut });
+      let out = renderPhoto(developed ? encodeSrgb8(developed) : source8!, edit, { lut, layerImages });
       if (params.maxEdge && Math.max(out.width, out.height) > params.maxEdge) out = downscale(out, params.maxEdge);
       await emit("RUNNING", 0.85);
       const img = sharp(Buffer.from(out.data.buffer, out.data.byteOffset, out.data.byteLength), { raw: { width: out.width, height: out.height, channels: 4 } });

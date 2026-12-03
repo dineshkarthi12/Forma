@@ -1,4 +1,4 @@
-import { BLEND_MODES, createLayer, MAX_LAYERS, type BlendMode, type LayerAdjust, type PhotoLayer } from "@forma/image-engine";
+import { BLEND_MODES, createImageLayer, createLayer, MAX_LAYERS, type BlendMode, type LayerAdjust, type PhotoLayer } from "@forma/image-engine";
 import { Button, IconButton, Input, PanelSection, Select, Slider, Switch, Tabs, cn } from "@forma/ui";
 import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -14,6 +14,7 @@ const ADD: Array<{ id: string; label: string; make: () => PhotoLayer }> = [
   { id: "full", label: "Whole-image adjustment", make: () => createLayer("adjust", "full") },
   { id: "fill", label: "Colour fill", make: () => createLayer("fill", "full") },
 ];
+const IMAGE_KIND = "image";
 const ADJ: Array<{ key: keyof LayerAdjust; label: string; min: number; max: number; step: number }> = [
   { key: "exposure", label: "Exposure", min: -4, max: 4, step: 0.05 },
   { key: "contrast", label: "Contrast", min: -100, max: 100, step: 1 },
@@ -24,13 +25,18 @@ const ADJ: Array<{ key: keyof LayerAdjust; label: string; min: number; max: numb
   { key: "saturation", label: "Saturation", min: -100, max: 100, step: 1 },
 ];
 const MASK_LABEL = { full: "Whole image", linear: "Linear gradient", radial: "Radial gradient", brush: "Brush" } as const;
+const kindLabel = (l: PhotoLayer) => (l.kind === "fill" ? "Fill" : l.kind === "image" ? "Image" : "Adjust");
 
 /**
  * Layer stack for masked local adjustments and colour fills. Layers are listed
  * top first (they apply bottom to top).
  */
-export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, brush, onBrush, showMask, onShowMask }: {
+export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, brush, onBrush, showMask, onShowMask, pictures = [], missingPictures = [] }: {
   layers: PhotoLayer[];
+  /** Other photos that can be placed as image layers. */
+  pictures?: Array<{ id: string; name: string }>;
+  /** Asset ids of image layers whose picture couldn't be loaded. */
+  missingPictures?: string[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onLive: (layers: PhotoLayer[]) => void;
@@ -41,6 +47,7 @@ export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, br
   onShowMask: (v: boolean) => void;
 }) {
   const [addKind, setAddKind] = useState("brush");
+  const [picture, setPicture] = useState<string>("");
   const sel = layers.find((l) => l.id === selectedId) ?? null;
   const idx = sel ? layers.indexOf(sel) : -1;
   const replace = (l: PhotoLayer) => layers.map((x) => (x.id === l.id ? l : x));
@@ -48,7 +55,9 @@ export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, br
   const commitL = (label: string, l: PhotoLayer, key?: string) => onCommit(label, replace(l), key);
 
   const add = () => {
-    const l = ADD.find((a) => a.id === addKind)!.make();
+    const pic = pictures.find((p) => p.id === (picture || pictures[0]?.id));
+    if (addKind === IMAGE_KIND && !pic) return;
+    const l = addKind === IMAGE_KIND ? createImageLayer(pic!.id, pic!.name) : ADD.find((a) => a.id === addKind)!.make();
     onCommit(`Add ${l.name}`, [...layers, l]);
     onSelect(l.id);
     if (l.mask.kind === "brush") onBrush({ ...brush, mode: "paint" });
@@ -68,9 +77,15 @@ export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, br
         <div className="flex gap-1">
           <Select aria-label="New layer type" value={addKind} onChange={(e) => setAddKind(e.target.value)} className="min-w-0 flex-1">
             {ADD.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+            <option value={IMAGE_KIND} disabled={!pictures.length}>Image from project{pictures.length ? "" : " (no other photos)"}</option>
           </Select>
-          <Button size="sm" icon={<Plus size={14} />} onClick={add} disabled={layers.length >= MAX_LAYERS}>Add</Button>
+          <Button size="sm" icon={<Plus size={14} />} onClick={add} disabled={layers.length >= MAX_LAYERS || (addKind === IMAGE_KIND && !pictures.length)}>Add</Button>
         </div>
+        {addKind === IMAGE_KIND && pictures.length > 0 && (
+          <Select aria-label="Picture to place" className="mt-1" value={picture || pictures[0]!.id} onChange={(e) => setPicture(e.target.value)}>
+            {pictures.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        )}
         {layers.length === 0 ? (
           <p className="mt-3 text-body-sm text-text-secondary">No layers yet. Add a brush, gradient or fill to adjust part of the photo.</p>
         ) : (
@@ -83,7 +98,7 @@ export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, br
                 <button type="button" aria-pressed={l.id === selectedId} onClick={() => onSelect(l.id === selectedId ? null : l.id)}
                   className="min-w-0 flex-1 truncate rounded-sm px-1 text-left text-body-sm text-text focus-visible:outline-none focus-visible:shadow-focus">
                   {l.name}
-                  <span className="block text-caption text-text-muted">{l.kind === "fill" ? "Fill" : "Adjust"} · {MASK_LABEL[l.mask.kind]}{l.mask.strokes.length ? ` + ${l.mask.strokes.length} stroke${l.mask.strokes.length > 1 ? "s" : ""}` : ""}</span>
+                  <span className="block text-caption text-text-muted">{kindLabel(l)} · {MASK_LABEL[l.mask.kind]}{l.mask.strokes.length ? ` + ${l.mask.strokes.length} stroke${l.mask.strokes.length > 1 ? "s" : ""}` : ""}</span>
                 </button>
               </li>
             ))}
@@ -110,6 +125,20 @@ export function LayersPanel({ layers, selectedId, onSelect, onLive, onCommit, br
               </Select>
               <Slider label="Opacity" min={0} max={100} step={1} value={Math.round(sel.opacity * 100)} format={(v) => `${v}%`}
                 onChange={(v) => liveL({ ...sel, opacity: v / 100 })} onCommit={(v) => commitL("Layer opacity", { ...sel, opacity: v / 100 }, `${sel.id}.opacity`)} />
+              {sel.kind === "image" && sel.image && (
+                <>
+                  {missingPictures.includes(sel.image.assetId) && <p role="alert" className="text-caption text-danger">“{sel.image.name}” isn’t available, so this layer is skipped.</p>}
+                  {pictures.length > 0 && (
+                    <Select aria-label="Picture" value={sel.image.assetId} onChange={(e) => { const p = pictures.find((x) => x.id === e.target.value)!; commitL("Replace picture", { ...sel, name: p.name, image: { ...sel.image!, assetId: p.id, name: p.name } }); }}>
+                      {pictures.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </Select>
+                  )}
+                  <Slider label="Picture size" min={2} max={300} step={1} value={Math.round(sel.image.width * 100)} format={(v) => `${v}%`}
+                    onChange={(v) => liveL({ ...sel, image: { ...sel.image!, width: v / 100 } })} onCommit={(v) => commitL("Picture size", { ...sel, image: { ...sel.image!, width: v / 100 } }, `${sel.id}.w`)} />
+                  <Slider label="Picture rotation" min={-180} max={180} step={1} value={Math.round(sel.image.rotation)} format={(v) => `${v}°`}
+                    onChange={(v) => liveL({ ...sel, image: { ...sel.image!, rotation: v } })} onCommit={(v) => commitL("Picture rotation", { ...sel, image: { ...sel.image!, rotation: v } }, `${sel.id}.r`)} />
+                </>
+              )}
               {sel.kind === "fill" && (
                 <label className="flex items-center justify-between text-panel text-text-secondary">Fill colour
                   <input type="color" aria-label="Fill colour" value={sel.color} onChange={(e) => commitL("Fill colour", { ...sel, color: e.target.value.toUpperCase() }, `${sel.id}.color`)} className="h-6 w-10" />

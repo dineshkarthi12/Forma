@@ -197,13 +197,18 @@ export interface LayerAdjust {
 export interface PhotoLayer {
   id: string;
   name: string;
-  kind: "adjust" | "fill";
+  kind: "adjust" | "fill" | "image";
   visible: boolean;
   opacity: number; // 0–1
   blend: BlendMode;
   adjust: LayerAdjust;
   /** Fill colour (#RRGGBB) for fill layers. */
   color: string;
+  /**
+   * Placed picture for image layers: another asset, centred at (x, y) in source
+   * coordinates, `width` in short-edge units (height follows its aspect), rotated in degrees.
+   */
+  image?: { assetId: string; name: string; x: number; y: number; width: number; rotation: number } | null;
   mask: LayerMask;
 }
 

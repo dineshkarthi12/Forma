@@ -98,6 +98,12 @@ export class RenderClient {
     return this.renderNow(edit, "full", false, lutText);
   }
 
+  /** Sends pixels for an image layer to the worker (copied, so the caller keeps its buffer). */
+  setLayerImage(id: string, img: { width: number; height: number; data: Uint8ClampedArray }) {
+    const copy = img.data.slice().buffer as ArrayBuffer;
+    this.send({ type: "image", id, width: img.width, height: img.height, buffer: copy }, [copy]);
+  }
+
   dispose() {
     this.worker?.terminate();
   }

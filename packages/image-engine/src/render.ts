@@ -19,6 +19,8 @@ export interface RenderOptions {
    * full-resolution result. Defaults to `scale`.
    */
   detailScale?: number;
+  /** Pixels for image layers, by asset id. Layers whose image isn't supplied are skipped. */
+  layerImages?: Record<string, RgbaImage>;
 }
 
 /**
@@ -30,7 +32,7 @@ export function renderPhoto(src: RgbaImage, edit: PhotoEdit, opts: RenderOptions
   const geo = renderGeometry(applyRetouch(src, edit.retouch ?? []), edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
-  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);
+  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height, opts.layerImages);
   applyOverlays(rgb, geo.width, geo.height, edit.overlays ?? []);
   const out = geo.data; // reuse buffer; alpha already set by geometry
   const n = geo.width * geo.height;
@@ -52,7 +54,7 @@ export function renderPhoto16(src: RgbaImage16, edit: PhotoEdit, opts: RenderOpt
   const geo = renderGeometry(applyRetouch(src, edit.retouch ?? []), edit.geometry, scale);
   const rgb = compileTone(edit, opts.lut).run(geo.data, geo.width, geo.height);
   if (!opts.skipDetail) applyDetail(rgb, geo.width, geo.height, edit.detail, opts.detailScale ?? scale);
-  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height);
+  applyLayers(rgb, geo.width, geo.height, edit, src.width, src.height, opts.layerImages);
   applyOverlays(rgb, geo.width, geo.height, edit.overlays ?? []);
   const out = geo.data;
   const n = geo.width * geo.height;

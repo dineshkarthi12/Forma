@@ -121,6 +121,11 @@ export function App() {
     id: a.id, name: a.name, kind: a.kind === "image" ? "IMAGE" : a.kind === "video" ? "VIDEO" : "AUDIO", url: a.url, durationSec: a.durationSec, hasAudio: a.hasAudio,
   })), [assets]);
   const photo = assets.find((a) => a.id === photoId);
+  // Other imported photos: image-layer pictures and shot-match references (decoded locally, RAW developed).
+  const references = useMemo(() => assets.filter((a) => a.kind === "image" && a.id !== photoId).map((a) => ({
+    id: a.id, name: a.name,
+    load: async () => { const bytes = await window.forma.readMedia(a.id); return isRawName(a.name) ? developRaw(bytes) : decodeBytes(bytes); },
+  })), [assets, photoId]);
   // Photo-only projects (or restored snapshots) have no timeline yet: start one on demand.
   const fallbackTimeline = useMemo(() => createTimeline({ name: "Sequence 1" }), [doc.timeline === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const timeline = doc.timeline ?? fallbackTimeline;
@@ -167,6 +172,7 @@ export function App() {
         )}
         {ws === "photo" && (photo && source ? (
           <PhotoEditor key={photo.id} source={source} sourceName={photo.name} initialEdit={doc.photos[photo.id]?.edit} onEditChange={onEdit} workerFactory={createWorker}
+            references={references}
             onExport={async (blob, fileName) => { await window.forma.exportImage(new Uint8Array(await blob.arrayBuffer()), fileName); }} />
         ) : <EmptyState title={photo ? "Opening…" : "No photo open"} description="Choose a photo in the Media workspace." />)}
         {ws === "video" && (

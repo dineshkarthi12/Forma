@@ -114,6 +114,26 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   }, [client, source]);
   useEffect(() => () => client.dispose(), [client]);
 
+  // Pictures used by image layers: loaded from the project's other photos and sent to the render worker.
+  const [layerImages, setLayerImages] = useState<Record<string, { width: number; height: number } | "missing">>({});
+  const loadingImages = useRef(new Set<string>());
+  const imageIds = [...new Set(current.layers.filter((l) => l.kind === "image" && l.image).map((l) => l.image!.assetId))];
+  useEffect(() => {
+    for (const id of imageIds) {
+      // "missing" is retried whenever references change (they may still be loading, e.g. after a reload).
+      if ((layerImages[id] && layerImages[id] !== "missing") || loadingImages.current.has(id)) continue;
+      const ref = references.find((r) => r.id === id);
+      if (!ref) { if (layerImages[id] !== "missing") setLayerImages((m) => ({ ...m, [id]: "missing" })); continue; }
+      loadingImages.current.add(id);
+      ref.load().then((img) => {
+        const small = downscale(img, 2048);
+        client.setLayerImage(id, small);
+        setLayerImages((m) => ({ ...m, [id]: { width: small.width, height: small.height } }));
+      }, () => setLayerImages((m) => ({ ...m, [id]: "missing" }))).finally(() => loadingImages.current.delete(id));
+    }
+  }, [imageIds.join("|"), references, client]); // eslint-disable-line react-hooks/exhaustive-deps
+  const imagesKey = Object.entries(layerImages).filter(([, v]) => v !== "missing").map(([k]) => k).sort().join(",");
+
   // GPU preview (WebGL2) for instant feedback while dragging; null = unavailable.
   const gpuDevice = useMemo(() => GpuPhotoRenderer.create(), []);
   const proxy = useMemo(() => downscale(source, 1600), [source]);
@@ -127,7 +147,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
   const lutObj = useMemo(() => { try { return lutText ? parseCube(lutText) : null; } catch { return null; } }, [lutText]);
   const [gpuMs, setGpuMs] = useState<number | null>(null);
   // Identity of what should be on screen; CPU results are painted only when they match it.
-  const viewKey = `${tool}|${lutText?.length ?? 0}|${JSON.stringify(current)}`;
+  const viewKey = `${tool}|${lutText?.length ?? 0}|${imagesKey}|${JSON.stringify(current)}`;
   const cpuCurrent = !!rendered && rendered.key === viewKey;
   const gpuShowing = !!gpu && ready && !compare && !cpuCurrent;
   useEffect(() => {
@@ -166,7 +186,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
     return () => {
       alive = false;
     };
-  }, [client, ready, current, draft, tool, lutText, gpuLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [client, ready, current, draft, tool, lutText, gpuLive, imagesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     onEditChange?.(edit);
@@ -311,6 +331,7 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
                 const sel = current.layers.find((l) => l.id === layerId);
                 return sel ? (
                   <MaskOverlay layer={sel} geometry={current.geometry} srcW={source.width} srcH={source.height} brush={brush} showMask={showMask} image={rendered}
+                    pictureAspect={(() => { const info = sel.image ? layerImages[sel.image.assetId] : undefined; return info && info !== "missing" ? info.width / info.height : 1; })()}
                     onLive={(l) => live({ layers: current.layers.map((x) => (x.id === l.id ? l : x)) })}
                     onCommit={(label, l) => commit(label, { layers: current.layers.map((x) => (x.id === l.id ? l : x)) })} />
                 ) : null;
@@ -358,6 +379,8 @@ export function PhotoEditor({ source, sourceName, initialEdit, onEditChange, wor
               onCommit={(label, spots, key) => commit(label, { retouch: spots }, key)} />
           ) : tool === "layers" ? (
             <LayersPanel layers={current.layers} selectedId={layerId} onSelect={setLayerId}
+              pictures={references.filter((r) => r.id !== undefined).map(({ id, name }) => ({ id, name }))}
+              missingPictures={Object.entries(layerImages).filter(([, v]) => v === "missing").map(([k]) => k)}
               onLive={(layers) => live({ layers })} onCommit={(label, layers, key) => commit(label, { layers }, key)}
               brush={brush} onBrush={setBrush} showMask={showMask} onShowMask={setShowMask} />
           ) : mode === "color" ? (

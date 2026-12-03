@@ -1,4 +1,4 @@
-import { layerMask, MAX_MASK_POINTS, maskPointCount, outputSize, outputToSource, sourceToOutput, type BrushStroke, type PhotoEdit, type PhotoLayer, type RgbaImage } from "@forma/image-engine";
+import { imageLayerCorners, layerMask, MAX_MASK_POINTS, maskPointCount, outputSize, outputToSource, sourceToOutput, type BrushStroke, type PhotoEdit, type PhotoLayer, type RgbaImage } from "@forma/image-engine";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 export interface BrushSettings {
@@ -9,14 +9,16 @@ export interface BrushSettings {
   flow: number;
 }
 
-type Handle = "a" | "b" | "line" | "c" | "rx" | "ry";
+type Handle = "a" | "b" | "line" | "c" | "rx" | "ry" | "pic" | "picScale";
 
 /**
  * On-canvas mask editing for the selected layer, drawn over the edited
  * (cropped) preview. Handle and brush positions are converted to source
  * coordinates so masks stay on the content through crop/rotate/flip.
  */
-export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, image, onLive, onCommit }: {
+export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, image, pictureAspect = 1, onLive, onCommit }: {
+  /** Width / height of an image layer's picture. */
+  pictureAspect?: number;
   layer: PhotoLayer;
   geometry: PhotoEdit["geometry"];
   srcW: number;
@@ -79,6 +81,14 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
   /** Moves a handle to source point (u, v), starting from `base`. */
   const moveHandle = (h: Handle, u: number, v: number, base: PhotoLayer, start?: [number, number]): PhotoLayer => {
     const bm = base.mask;
+    if ((h === "pic" || h === "picScale") && base.image) {
+      const im = base.image;
+      if (h === "pic") return { ...base, image: { ...im, x: u, y: v } };
+      // Scale: the corner follows the pointer (distance from the centre, aspect kept).
+      const halfDiag = Math.hypot(0.5, 0.5 / pictureAspect);
+      const d = Math.hypot((u - im.x) * ax, (v - im.y) * ay);
+      return { ...base, image: { ...im, width: Math.max(0.02, d / halfDiag) } };
+    }
     if (h === "a") return withMask({ linear: { ...bm.linear, x0: u, y0: v } }, base);
     if (h === "b") return withMask({ linear: { ...bm.linear, x1: u, y1: v } }, base);
     if (h === "line" && start) {
@@ -96,6 +106,13 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
 
   const handles = useMemo(() => {
     const out: Array<{ id: Handle; x: number; y: number; label: string }> = [];
+    if (layer.kind === "image" && layer.image) {
+      const [cx, cy] = toOut(layer.image.x, layer.image.y);
+      const corners = imageLayerCorners(layer, pictureAspect, srcW, srcH);
+      const [sx, sy] = toOut(corners[2]![0], corners[2]![1]);
+      out.push({ id: "pic", x: cx, y: cy, label: "Move picture" }, { id: "picScale", x: sx, y: sy, label: "Scale picture" });
+      return out;
+    }
     if (m.kind === "linear") {
       const [x0, y0] = toOut(m.linear.x0, m.linear.y0);
       const [x1, y1] = toOut(m.linear.x1, m.linear.y1);
@@ -108,11 +125,15 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
       out.push({ id: "c", x: cx, y: cy, label: "Ellipse centre" }, { id: "rx", x: hx, y: hy, label: "Ellipse width" }, { id: "ry", x: vx, y: vy, label: "Ellipse height" });
     }
     return out;
-  }, [m, geometry, srcW, srcH]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m, geometry, srcW, srcH, layer.image, pictureAspect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Guide lines (SVG, output 0–100 space). */
   const guides = useMemo(() => {
     const P = (u: number, v: number) => toOut(u, v).map((t) => t * 100).join(",");
+    if (layer.kind === "image" && layer.image) {
+      const c = imageLayerCorners(layer, pictureAspect, srcW, srcH);
+      return [{ d: [...c, c[0]!].map(([u, v]) => P(u, v)).join(" "), dash: false }];
+    }
     if (m.kind === "radial") {
       const r = m.radial, a = (r.angle * Math.PI) / 180;
       const ring = (k: number) => Array.from({ length: 73 }, (_, i) => {
@@ -129,7 +150,7 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
       return [{ d: across(l.x0, l.y0), dash: false }, { d: across((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2), dash: true }, { d: across(l.x1, l.y1), dash: false }];
     }
     return [];
-  }, [m, geometry, srcW, srcH]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m, geometry, srcW, srcH, layer.image, pictureAspect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startHandle = (h: Handle) => (e: PointerEvent) => {
     e.stopPropagation();
@@ -178,7 +199,7 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
     const d = drag.current;
     drag.current = null;
     if (!d || d.latest === d.origin) return;
-    onCommit(d.handle === "brush" ? (brush.mode === "erase" ? "Erase mask" : "Brush mask") : "Mask", d.latest);
+    onCommit(d.handle === "brush" ? (brush.mode === "erase" ? "Erase mask" : "Brush mask") : d.handle === "pic" ? "Move picture" : d.handle === "picScale" ? "Scale picture" : "Mask", d.latest);
   };
 
   const cursorR = brush.size * S * (rectW / full.width);
@@ -194,7 +215,7 @@ export function MaskOverlay({ layer, geometry, srcW, srcH, brush, showMask, imag
       </svg>
       {handles.map((h) => (
         <button key={h.id} type="button" aria-label={h.label}
-          className={`absolute -ml-2 -mt-2 h-4 w-4 rounded-full border-2 border-white shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand2 ${h.id === "c" || h.id === "a" ? "bg-brand" : "bg-surface"}`}
+          className={`absolute -ml-2 -mt-2 h-4 w-4 rounded-full border-2 border-white shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand2 ${h.id === "c" || h.id === "a" || h.id === "pic" ? "bg-brand" : "bg-surface"}`}
           style={{ left: `${h.x * 100}%`, top: `${h.y * 100}%` }}
           onPointerDown={startHandle(h.id)} onKeyDown={nudge(h.id)} />
       ))}

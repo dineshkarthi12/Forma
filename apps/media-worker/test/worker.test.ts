@@ -219,6 +219,26 @@ describe("photo export", () => {
     expect(Array.from(data.subarray((240 * 500 + 250) * info.channels, (240 * 500 + 250) * info.channels + 3))).toEqual([255, 0, 0]);
   });
 
+  it("places image layers from other workspace photos in server exports", async () => {
+    const basePng = await sharp({ create: { width: 400, height: 200, channels: 3, background: { r: 100, g: 100, b: 100 } } }).png().toBuffer();
+    const logoPng = await sharp({ create: { width: 20, height: 20, channels: 4, background: { r: 0, g: 0, b: 255, alpha: 1 } } }).png().toBuffer();
+    const a = await addAsset("base.png", "IMAGE", "image/png", basePng);
+    const logo = await addAsset("logo.png", "IMAGE", "image/png", logoPng);
+    const p = await prisma.project.create({ data: { workspaceId, name: "Composite", kind: "PHOTO", createdById: userId, headVersion: 1 } });
+    const { createImageLayer, defaultPhotoEdit, patchPhotoEdit } = await import("@forma/image-engine");
+    const l = createImageLayer(logo.id, "logo.png");
+    Object.assign(l.image!, { x: 0.25, y: 0.5, width: 0.2 }); // 40 px square centred at (100, 100)
+    const edit = patchPhotoEdit(defaultPhotoEdit(), { layers: [l] });
+    await prisma.projectVersion.create({ data: { projectId: p.id, number: 1, baseVersion: 0, document: { schema: 1, photos: { [a.id]: { assetId: a.id, edit, modifiedAt: 1 } }, activePhotoId: a.id, timeline: null } as object, client: "web", authorId: userId } });
+    const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "composite.png", version: 1, assetId: a.id } });
+    await processPhotoExport(ctx, job.id);
+    const done = await prisma.exportJob.findUniqueOrThrow({ where: { id: job.id } });
+    const { data, info } = await sharp(await streamToBuffer((await storage.get(done.outputKey!)).body)).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => Array.from(data.subarray((y * 400 + x) * info.channels, (y * 400 + x) * info.channels + 3));
+    expect(at(100, 100)).toEqual([0, 0, 255]);
+    expect(at(300, 100)).toEqual([100, 100, 100]);
+  });
+
   it("fails cleanly for missing photos", async () => {
     const p = await prisma.project.findFirstOrThrow({ where: { name: "Stills" } });
     const job = await prisma.exportJob.create({ data: { workspaceId, projectId: p.id, userId, preset: "photo-png", fileName: "x.png", version: 1, assetId: "missing" } });

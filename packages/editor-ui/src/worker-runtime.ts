@@ -17,8 +17,13 @@ export function createRenderHandler(post: (m: FromWorker, t?: Transferable[]) =>
   let preview: RgbaImage | null = null;
   let lutKey: string | null = null;
   let lut: Lut | null = null;
+  const images: Record<string, RgbaImage> = {};
   return (msg: ToWorker) => {
     try {
+      if (msg.type === "image") {
+        images[msg.id] = { width: msg.width, height: msg.height, data: new Uint8ClampedArray(msg.buffer) };
+        return;
+      }
       if (msg.type === "load") {
         full = { width: msg.width, height: msg.height, data: new Uint8ClampedArray(msg.buffer) };
         preview = downscale(full, msg.previewMaxEdge);
@@ -33,7 +38,7 @@ export function createRenderHandler(post: (m: FromWorker, t?: Transferable[]) =>
       const t0 = performance.now();
       const src = msg.target === "full" ? full : preview;
       const scale = Math.min(1, Math.max(0.1, msg.scale ?? 1));
-      const out = renderPhoto(src, msg.edit, { lut, skipDetail: msg.skipDetail, scale, detailScale: (src.width / full.width) * scale });
+      const out = renderPhoto(src, msg.edit, { lut, skipDetail: msg.skipDetail, scale, detailScale: (src.width / full.width) * scale, layerImages: images });
       post({ type: "rendered", id: msg.id, target: msg.target, width: out.width, height: out.height, buffer: out.data.buffer as ArrayBuffer, ms: performance.now() - t0 }, [out.data.buffer as ArrayBuffer]);
     } catch (e) {
       post({ type: "error", id: msg.type === "render" ? msg.id : undefined, message: (e as Error).message });

@@ -1,6 +1,6 @@
 import { linearToSrgb, srgbToLinear } from "@forma/color-engine";
 import { orientedSize } from "./geometry";
-import { BLEND_MODES, type BlendMode, type BrushStroke, type LayerAdjust, type LayerMask, type PhotoEdit, type PhotoLayer } from "./types";
+import { BLEND_MODES, type BlendMode, type BrushStroke, type LayerAdjust, type LayerMask, type PhotoEdit, type PhotoLayer, type RgbaImage } from "./types";
 
 // ── coordinates ──────────────────────────────────────────────────────
 
@@ -262,26 +262,72 @@ function hexRgb(hex: string): [number, number, number] {
  * `srcW/srcH` are the dimensions of the image the geometry was applied to
  * (only its aspect matters, so proxies and full resolution agree).
  */
-export function applyLayers(rgb: Float32Array, outW: number, outH: number, edit: PhotoEdit, srcW: number, srcH: number): void {
-  const layers = (edit.layers ?? []).filter((l) => l.visible && l.opacity > 0);
+export function applyLayers(rgb: Float32Array, outW: number, outH: number, edit: PhotoEdit, srcW: number, srcH: number, images?: Record<string, RgbaImage>): void {
+  const layers = (edit.layers ?? []).filter((l) => l.visible && l.opacity > 0 && (l.kind !== "image" || (!!l.image && !!images?.[l.image.assetId])));
   if (!layers.length) return;
   tables();
   const L = new Float32Array(3), C = new Float32Array(3);
   for (const layer of layers) {
     const mask = layerMask(layer.mask, edit.geometry, srcW, srcH, outW, outH, layer.mask.range.enabled ? rgb : null);
     const fill = layer.kind === "fill" ? hexRgb(layer.color) : null;
+    const pic = layer.kind === "image" ? imageSampler(layer, images![layer.image!.assetId]!, edit.geometry, srcW, srcH, outW, outH) : null;
     const n = outW * outH;
     for (let p = 0; p < n; p++) {
-      const w = mask[p]! * layer.opacity;
+      let w = mask[p]! * layer.opacity;
       if (w <= 0) continue;
       const br = rgb[p * 3]!, bg = rgb[p * 3 + 1]!, bb = rgb[p * 3 + 2]!;
-      if (fill) { L[0] = fill[0]; L[1] = fill[1]; L[2] = fill[2]; } else adjustPixel(layer.adjust, br, bg, bb, L);
+      if (pic) {
+        const a = pic(p, L);
+        if (a <= 0) continue;
+        w *= a;
+      } else if (fill) { L[0] = fill[0]; L[1] = fill[1]; L[2] = fill[2]; } else adjustPixel(layer.adjust, br, bg, bb, L);
       blendPixel(layer.blend, br, bg, bb, L[0]!, L[1]!, L[2]!, C);
       rgb[p * 3] = br + (clamp01(C[0]!) - br) * w;
       rgb[p * 3 + 1] = bg + (clamp01(C[1]!) - bg) * w;
       rgb[p * 3 + 2] = bb + (clamp01(C[2]!) - bb) * w;
     }
   }
+}
+
+/**
+ * Per-output-pixel sampler for an image layer: maps the output pixel to source
+ * coordinates (affine, like masks), then into the placed picture (rotation,
+ * width in short-edge units). Writes encoded RGB into `o`, returns its alpha.
+ */
+function imageSampler(layer: PhotoLayer, img: RgbaImage, g: Geometry, srcW: number, srcH: number, outW: number, outH: number) {
+  const im = layer.image!;
+  const k = metric(srcW, srcH);
+  const [c0, c1] = outputToSource(g, srcW, srcH, 0, 0);
+  const [ax0, ay0] = outputToSource(g, srcW, srcH, 1, 0);
+  const [bx0, by0] = outputToSource(g, srcW, srcH, 0, 1);
+  const ux = (ax0 - c0) / outW, vx = (ay0 - c1) / outW, uy = (bx0 - c0) / outH, vy = (by0 - c1) / outH;
+  const r = (-im.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const w = Math.max(1e-6, im.width), h = (w * img.height) / img.width;
+  const IW = img.width, IH = img.height, d = img.data;
+  return (p: number, o: Float32Array): number => {
+    const x = (p % outW) + 0.5, y = Math.floor(p / outW) + 0.5;
+    const dx = (c0 + x * ux + y * uy - im.x) * k.ax, dy = (c1 + x * vx + y * vy - im.y) * k.ay;
+    const lx = dx * cos - dy * sin, ly = dx * sin + dy * cos;
+    const fx = (lx / w + 0.5) * IW - 0.5, fy = (ly / h + 0.5) * IH - 0.5;
+    if (fx < -0.5 || fy < -0.5 || fx > IW - 0.5 || fy > IH - 0.5) return 0;
+    const x0 = Math.max(0, Math.min(IW - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(IH - 1, Math.floor(fy)));
+    const x1 = Math.min(IW - 1, x0 + 1), y1 = Math.min(IH - 1, y0 + 1);
+    const tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+    const i00 = (y0 * IW + x0) * 4, i10 = (y0 * IW + x1) * 4, i01 = (y1 * IW + x0) * 4, i11 = (y1 * IW + x1) * 4;
+    const bl = (c: number) => ((d[i00 + c]! * (1 - tx) + d[i10 + c]! * tx) * (1 - ty) + (d[i01 + c]! * (1 - tx) + d[i11 + c]! * tx) * ty) / 255;
+    o[0] = bl(0); o[1] = bl(1); o[2] = bl(2);
+    return bl(3);
+  };
+}
+
+/** Image-layer corners in source coordinates (for on-canvas handles). */
+export function imageLayerCorners(layer: PhotoLayer, imgAspect: number, srcW: number, srcH: number): Array<[number, number]> {
+  const im = layer.image;
+  if (!im) return [];
+  const k = metric(srcW, srcH);
+  const w = im.width, h = w / imgAspect;
+  const r = (im.rotation * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  return ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as const).map(([lx, ly]) => [im.x + (lx * cos - ly * sin) / k.ax, im.y + (lx * sin + ly * cos) / k.ay]);
 }
 
 // ── construction & validation ────────────────────────────────────────
@@ -311,10 +357,15 @@ export function createLayer(kind: PhotoLayer["kind"], maskKind: LayerMask["kind"
   const id = `L${Math.random().toString(36).slice(2, 10)}`;
   return {
     id,
-    name: name ?? (kind === "fill" ? "Colour fill" : { full: "Adjustment", linear: "Linear gradient", radial: "Radial gradient", brush: "Brush" }[maskKind]),
+    name: name ?? (kind === "fill" ? "Colour fill" : kind === "image" ? "Image" : { full: "Adjustment", linear: "Linear gradient", radial: "Radial gradient", brush: "Brush" }[maskKind]),
     kind, visible: true, opacity: kind === "fill" ? 0.5 : 1, blend: kind === "fill" ? "softLight" : "normal",
-    adjust: { ...NEUTRAL_LAYER_ADJUST }, color: "#20BFA5", mask: defaultMask(maskKind),
+    adjust: { ...NEUTRAL_LAYER_ADJUST }, color: "#20BFA5", mask: defaultMask(maskKind), image: null,
   };
+}
+
+/** A picture layer placing another asset over the photo (centred, half the short edge wide). */
+export function createImageLayer(assetId: string, name: string): PhotoLayer {
+  return { ...createLayer("image", "full", name), image: { assetId, name, x: 0.5, y: 0.5, width: 0.5, rotation: 0 } };
 }
 
 const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -326,7 +377,12 @@ export function normalizeLayers(raw: unknown): PhotoLayer[] {
   const out: PhotoLayer[] = [];
   const valid = (raw as unknown[]).filter((r): r is Partial<PhotoLayer> => !!r && typeof r === "object" && !Array.isArray(r)).slice(0, MAX_LAYERS);
   for (const r of valid) {
-    const kind = r.kind === "fill" ? "fill" : "adjust";
+    const kind = r.kind === "fill" ? "fill" : r.kind === "image" ? "image" : "adjust";
+    const ri = (r.image ?? null) as Partial<NonNullable<PhotoLayer["image"]>> | null;
+    const image = kind === "image" && ri && typeof ri.assetId === "string" && ri.assetId.length <= 64
+      ? { assetId: ri.assetId, name: typeof ri.name === "string" ? ri.name.slice(0, 120) : "Image", x: num(ri.x, -2, 3, 0.5), y: num(ri.y, -2, 3, 0.5), width: num(ri.width, 0.01, 10, 0.5), rotation: num(ri.rotation, -180, 180, 0) }
+      : null;
+    if (kind === "image" && !image) continue;
     const m = (r.mask ?? {}) as Partial<LayerMask>;
     const d = defaultMask();
     const mk = (["full", "linear", "radial", "brush"] as const).includes(m.kind as "full") ? m.kind! : "full";
@@ -355,6 +411,7 @@ export function normalizeLayers(raw: unknown): PhotoLayer[] {
         saturation: num(a.saturation, -100, 100, 0),
       },
       color: typeof r.color === "string" && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color.toUpperCase() : "#20BFA5",
+      image,
       mask: {
         kind: mk,
         linear: { x0: num(lin.x0, -1, 2, 0.5), y0: num(lin.y0, -1, 2, 0.15), x1: num(lin.x1, -1, 2, 0.5), y1: num(lin.y1, -1, 2, 0.55) },
